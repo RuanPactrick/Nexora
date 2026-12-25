@@ -4,6 +4,8 @@ Um só mouse e teclado para vários PCs com Windows. Leve o cursor até a borda 
 
 > **Versão inicial.** Rede, arquivos e área de transferência têm testes automáticos. A troca de mouse e teclado entre dois PCs reais ainda não foi validada.
 
+**[Baixar o Nexora.exe](https://github.com/RuanPactrick/Nexora/releases/latest/download/Nexora.exe)**
+
 ## Recursos
 
 - Telas em qualquer posição: ao lado, acima ou abaixo, com um ou mais monitores por PC.
