@@ -120,6 +120,34 @@ static class Tests
         public void Move(int x, int y) { L.Add("m" + x + "," + y); } public void Button(int b, bool d) { L.Add("b" + b + d); }
         public void Wheel(int d, bool h) { L.Add("w" + d); } public void Key(int v, int s, bool e, bool d) { L.Add("k" + v + d); }
     }
+    static void Updates()
+    {
+        string dir = Path.Combine(tmp, "upd"), exe = Path.Combine(dir, "Nexora.exe"), baseUrl = "https://github.com/RuanPactrick/Nexora/releases/download/v9.1.0/";
+        Directory.CreateDirectory(dir); File.WriteAllText(exe, "antigo");
+        string tag = "v9.1.0", url = baseUrl, sum = new string('0', 64); byte[] file = { 1, 2, 3 };
+        var real = Updater.Fetch;
+        Updater.Fetch = (u, p) => u.Contains("api.github.com")
+            ? Encoding.UTF8.GetBytes("{\"tag_name\":\"" + tag + "\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"Nexora.exe\",\"browser_download_url\":\"" + url + "Nexora.exe\"},{\"name\":\"Nexora.exe.sha256\",\"browser_download_url\":\"" + url + "Nexora.exe.sha256\"}]}")
+            : u.EndsWith(".sha256") ? Encoding.ASCII.GetBytes(sum + "  Nexora.exe\r\n") : file;
+        try
+        {
+            var up = Updater.Check(new Version(1, 2, 0, 0));
+            Is(up != null && up.Version == new Version(9, 1, 0), "acha versão nova");
+            Is(Updater.Check(new Version(9, 1, 0, 0)) == null && Updater.Check(new Version(9, 10, 0)) == null, "não oferece igual nem anterior");
+            url = "https://exemplo.test/"; Is(Updater.Check(new Version(1, 0)) == null, "recusa endereço de fora do repositório"); url = baseUrl;
+            tag = "teste"; Is(Updater.Check(new Version(1, 0)) == null, "ignora tag que não é versão"); tag = "v9.1.0";
+            Func<bool> refuses = () => { try { Updater.Prepare(up, exe, null); return false; } catch (IOException) { return true; } };
+            Is(refuses() && !File.Exists(exe + ".novo") && File.ReadAllText(exe) == "antigo", "recusa arquivo com soma errada");
+            using (var h = System.Security.Cryptography.SHA256.Create()) sum = string.Concat(h.ComputeHash(file).Select(b => b.ToString("X2")));
+            Is(refuses() && !File.Exists(exe + ".novo") && File.ReadAllText(exe) == "antigo", "recusa arquivo que não é o Nexora");
+            File.WriteAllText(exe + ".novo", "novo"); Updater.Swap(exe, exe + ".novo");
+            Is(File.ReadAllText(exe) == "novo" && File.ReadAllText(exe + ".antigo") == "antigo", "troca o programa");
+            Updater.Undo(exe); Is(File.ReadAllText(exe) == "antigo", "desfaz a troca");
+            bool threw = false; try { Updater.Swap(exe, exe + ".naoexiste"); } catch { threw = true; }
+            Is(threw && File.ReadAllText(exe) == "antigo", "troca que falha mantém o atual");
+        }
+        finally { Updater.Fetch = real; }
+    }
     static void Receiving()
     {
         var s = new Rec(); var r = new Receiver(s);
@@ -321,7 +349,7 @@ static class Tests
             foreach (var bad in new[] { "..\\a", "a\\..\\b", "C:\\x", "\\\\s\\x", "a:b", "", "CON", "nul.txt", "a\\", "a/b", "x." }) Is(!Transfers.SafePath(bad), "SafePath " + bad);
             Is(Transfers.SafePath("Pasta ção\\b.tar.gz"), "SafePath bom");
             Is(ClipSync.ParseDrop(ClipSync.BuildDrop(new[] { "C:\\á.txt", "D:\\b" })).SequenceEqual(new[] { "C:\\á.txt", "D:\\b" }), "lista de arquivos");
-            Routing(); Receiving(); Crypto();
+            Routing(); Receiving(); Crypto(); Updates();
         }
         try { if (g == "rede" || g == "tudo") Network(); if (g == "arquivos" || g == "tudo") Files(); if (g == "roteadores" || g == "tudo") Routers(); if (g == "dentro") RealClipboard(args[1]); }
         finally { try { Directory.Delete(tmp, true); } catch { } }

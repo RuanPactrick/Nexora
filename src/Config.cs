@@ -82,6 +82,7 @@ namespace Nexora
         public bool Wrap { get; set; }
         public bool SkipFullscreen { get; set; }
         public int EdgeDelayMs { get; set; }
+        public bool CheckUpdates { get; set; }
         public string Theme { get; set; } // "escuro", "claro" ou null (acompanha o Windows)
 
         [ScriptIgnore] public string Code;
@@ -91,7 +92,7 @@ namespace Nexora
         public Config()
         {
             Port = 15200; Peers = new List<PeerInfo>(); Layout = new LayoutState();
-            ShareClipboard = true; ShareClipboardFiles = true; ClipboardFilesLimitMB = 200; BlockCorners = true;
+            ShareClipboard = true; ShareClipboardFiles = true; ClipboardFilesLimitMB = 200; BlockCorners = true; CheckUpdates = true;
         }
 
         public static Config Load(string dir)

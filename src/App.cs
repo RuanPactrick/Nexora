@@ -22,7 +22,7 @@ using WF = System.Windows.Forms;
 
 [assembly: AssemblyTitle("Nexora")]
 [assembly: AssemblyProduct("Nexora")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 namespace Nexora
@@ -63,6 +63,7 @@ namespace Nexora
                     try { File.AppendAllText(System.IO.Path.Combine(dir, "erros.log"), DateTime.Now + "\r\n" + e.ExceptionObject + "\r\n\r\n"); } catch { }
                 };
                 new Ui(app, cfg, show, simulate).Run(!args.Contains("--bandeja"));
+                Updater.Clean(Assembly.GetExecutingAssembly().Location);
                 app.Run();
                 mutex.ReleaseMutex();
             }
@@ -137,6 +138,10 @@ namespace Nexora
             var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
             timer.Tick += delegate { if (win.IsVisible) ShowProgress(); };
             timer.Start();
+            // Logo após abrir e depois a cada 6 horas.
+            var upd = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+            upd.Tick += delegate { upd.Interval = TimeSpan.FromHours(6); if (cfg.CheckUpdates) CheckUpdate(false); };
+            upd.Start();
             SystemEvents.UserPreferenceChanged += delegate { app.Dispatcher.BeginInvoke((Action)Theme); };
             app.SessionEnding += delegate { Quit(); };
             win.Closing += (o, e) =>
@@ -207,6 +212,10 @@ namespace Nexora
             Opt("OWrap", () => cfg.Wrap, x => cfg.Wrap = x);
             Opt("OFull", () => cfg.SkipFullscreen, x => cfg.SkipFullscreen = x);
             Opt("OAuto", Autostart, SetAutostart);
+            Opt("OUpd", () => cfg.CheckUpdates, x => cfg.CheckUpdates = x);
+            F<TextBlock>("Ver").Text = "Nexora " + Current;
+            F<Button>("CheckUpd").Click += delegate { CheckUpdate(true); };
+            F<Button>("UpdNow").Click += delegate { InstallUpdate(); };
             var d = F<Slider>("Delay");
             d.Value = cfg.EdgeDelayMs;
             Action txt = () => F<TextBlock>("DelayText").Text = "Resistência da borda: " + (cfg.EdgeDelayMs == 0 ? "nenhuma" : cfg.EdgeDelayMs + " ms");
@@ -239,12 +248,72 @@ namespace Nexora
             if (IsAdmin()) { adm.IsEnabled = false; adm.Content = "Rodando como administrador"; }
             adm.Click += delegate
             {
-                string a = string.Join(" ", Environment.GetCommandLineArgs().Skip(1).Where(x => x != "--reinicio" && x != "--bandeja").Select(x => "\"" + x.TrimEnd('\\') + "\""));
-                try { Process.Start(new ProcessStartInfo(Exe, a + " --reinicio") { Verb = "runas", UseShellExecute = true }); }
+                try { Process.Start(new ProcessStartInfo(Exe, RestartArgs()) { Verb = "runas", UseShellExecute = true }); }
                 catch (System.ComponentModel.Win32Exception) { return; }
                 Quit();
             };
         }
+        static string RestartArgs()
+        {
+            return string.Join(" ", Environment.GetCommandLineArgs().Skip(1).Where(x => x != "--reinicio" && x != "--bandeja")
+                .Select(x => "\"" + x.TrimEnd('\\') + "\"")) + " --reinicio";
+        }
+
+        // ---------- atualização ----------
+        Update update; Version announced; bool updating;
+        static Version Current { get { return Updater.Norm(Assembly.GetExecutingAssembly().GetName().Version); } }
+        void CheckUpdate(bool asked)
+        {
+            if (updating) return;
+            var b = F<Button>("CheckUpd");
+            if (asked) { b.IsEnabled = false; b.Content = "Procurando..."; }
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                Update u = null; string err = null;
+                try { u = Updater.Check(Current); } catch (Exception e) { err = e.Message; }
+                app.Dispatcher.BeginInvoke((Action)delegate
+                {
+                    b.IsEnabled = true; b.Content = "Procurar atualizações";
+                    if (u != null)
+                    {
+                        update = u;
+                        F<TextBlock>("UpdText").Text = "Nexora " + u.Version + " disponível. Atualize também os outros PCs.";
+                        F<Border>("UpdBox").Visibility = Visibility.Visible;
+                        if (!asked && !win.IsVisible && announced != u.Version)
+                            tray.ShowBalloonTip(6000, "Nexora " + u.Version + " disponível", "Abra o Nexora para atualizar.", WF.ToolTipIcon.None);
+                        announced = u.Version;
+                    }
+                    else if (asked) F<TextBlock>("Status").Text = err == null ? "Você já tem a versão mais nova (" + Current + ")." : "Não consegui procurar atualizações: " + err;
+                });
+            });
+        }
+        void InstallUpdate()
+        {
+            if (update == null || updating) return;
+            updating = true;
+            var b = F<Button>("UpdNow"); var t = F<TextBlock>("UpdText");
+            b.IsEnabled = false;
+            t.Text = "Baixando o Nexora " + update.Version + "...";
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string err = null;
+                try
+                {
+                    string novo = Updater.Prepare(update, Exe, x => app.Dispatcher.BeginInvoke((Action)delegate { t.Text = "Baixando o Nexora " + update.Version + "... " + (int)(x * 100) + "%"; }));
+                    Updater.Swap(Exe, novo);
+                    try { Process.Start(new ProcessStartInfo(Exe, RestartArgs()) { UseShellExecute = false }); }
+                    catch { Updater.Undo(Exe); throw; }
+                }
+                catch (Exception e) { err = e.Message; }
+                app.Dispatcher.BeginInvoke((Action)delegate
+                {
+                    if (err == null) { Quit(); return; }
+                    updating = false; b.IsEnabled = true;
+                    t.Text = "A atualização falhou: " + err + ". A versão atual continua funcionando.";
+                });
+            });
+        }
+
         void Opt(string n, Func<bool> get, Action<bool> set)
         {
             var c = F<CheckBox>(n);

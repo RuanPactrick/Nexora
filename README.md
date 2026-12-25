@@ -13,6 +13,7 @@ Um só mouse e teclado para vários PCs com Windows. Leve o cursor até a borda 
 - Envio de arquivos e pastas arrastando para o PC na janela.
 - Descoberta dos PCs na rede local e reconexão automática.
 - Conexão criptografada, com pareamento por código.
+- Aviso de novas versões e atualização por um botão, dentro do próprio programa.
 - Visual roxo com tema escuro ou claro.
 - Proteção contra trocas sem querer: cantos ignorados, resistência na borda e bloqueio em tela cheia.
 
@@ -54,6 +55,7 @@ Acrescente `-Testes` para rodar também os testes.
 - Usa a porta TCP 15200 para a conexão e a UDP 15201 para a descoberta.
 - Cada conexão usa ECDH P-256 efêmero combinado com o código do grupo, AES-256-CBC e HMAC-SHA256. O protocolo é próprio e não passou por auditoria externa.
 - Quem tem o código controla os PCs do grupo. Trate-o como uma senha.
+- Para procurar atualizações, consulta o GitHub ao abrir e a cada 6 horas. Dá para desligar em Opções.
 - O nome do PC é anunciado na rede local para a descoberta.
 
 ## Limitações

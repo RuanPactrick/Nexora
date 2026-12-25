@@ -184,6 +184,12 @@
       <Border x:Name="WarnBox" DockPanel.Dock="Top" Visibility="Collapsed" Margin="0,16,0,0" Padding="14,10" CornerRadius="6" Background="{DynamicResource WarnBg}">
         <TextBlock x:Name="Warn" TextWrapping="Wrap" Foreground="{DynamicResource WarnInk}" FontSize="13"/>
       </Border>
+      <Border x:Name="UpdBox" DockPanel.Dock="Top" Visibility="Collapsed" Margin="0,16,0,0" Padding="14,10" CornerRadius="6" Background="{DynamicResource Desk}" BorderBrush="{DynamicResource Accent}" BorderThickness="1">
+        <DockPanel>
+          <Button x:Name="UpdNow" DockPanel.Dock="Right" Content="Atualizar agora" Style="{StaticResource Primary}" Margin="12,0,0,0" VerticalAlignment="Center"/>
+          <TextBlock x:Name="UpdText" TextWrapping="Wrap" VerticalAlignment="Center"/>
+        </DockPanel>
+      </Border>
       <StackPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
         <Grid x:Name="ProgBox" Visibility="Collapsed" Margin="0,0,0,8">
           <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
@@ -235,12 +241,15 @@
           <CheckBox x:Name="OWrap" Content="Dar a volta na última tela"/>
           <CheckBox x:Name="OFull" Content="Não trocar em tela cheia"/>
           <CheckBox x:Name="OAuto" Content="Iniciar com o Windows"/>
+          <CheckBox x:Name="OUpd" Content="Avisar sobre novas versões"/>
           <TextBlock x:Name="DelayText" Margin="0,10,0,4"/>
           <Slider x:Name="Delay" Maximum="500" TickFrequency="50" IsSnapToTickEnabled="True" SmallChange="50" LargeChange="100"/>
 
           <TextBlock Text="Atalhos" Style="{StaticResource H}" Margin="0,24,0,4"/>
           <TextBlock Style="{StaticResource SoftText}" LineHeight="21"><Run FontWeight="SemiBold">Ctrl+Alt+F1 a F8</Run>  ir para o PC desse número<LineBreak/><Run FontWeight="SemiBold">Ctrl+Alt+Home</Run>  voltar para este PC<LineBreak/><Run FontWeight="SemiBold">Ctrl+Alt+F12</Run>  prender ou soltar o cursor</TextBlock>
-          <Button x:Name="Admin" Content="Reiniciar como administrador" Margin="0,24,0,0" Background="{DynamicResource Bg}" ToolTip="Necessário para usar o mouse e o teclado em programas abertos como administrador"/>
+          <TextBlock x:Name="Ver" Style="{StaticResource H}" Margin="0,24,0,8"/>
+          <Button x:Name="CheckUpd" Content="Procurar atualizações" Background="{DynamicResource Bg}"/>
+          <Button x:Name="Admin" Content="Reiniciar como administrador" Margin="0,8,0,0" Background="{DynamicResource Bg}" ToolTip="Necessário para usar o mouse e o teclado em programas abertos como administrador"/>
           <Button x:Name="NewCode" Content="Gerar novo código" Margin="0,8,0,0" Background="{DynamicResource Bg}" ToolTip="Desconecta este PC do grupo atual"/>
         </StackPanel>
       </ScrollViewer>
