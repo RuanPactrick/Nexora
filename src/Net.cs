@@ -431,6 +431,7 @@ namespace Nexora
                     }
                     if (n % 2 == 0) DialAll();
                     if (n % 3 == 1) Changed();
+                    if (n % 300 == 45) Spawn(delegate { try { SearchLost(); } catch { } }, "rede-busca");
                 }
                 catch { }
                 n++;
@@ -469,6 +470,7 @@ namespace Nexora
                 {
                     var from = new IPEndPoint(IPAddress.Any, 0);
                     byte[] b = udp.Receive(ref from);
+                    if (Deaf) continue;
                     if (b.Length > 1024) continue;
                     var f = Json.From<Found>(Encoding.UTF8.GetString(b));
                     Guid g;
@@ -519,12 +521,33 @@ namespace Nexora
         /// Só troca de código depois de confirmar que algum PC responde com ele. Devolve null ou a mensagem de erro.
         public string Join(string code, string address)
         {
+            // Convite: CÓDIGO@IP ou CÓDIGO@IP1,IP2 (o que o botão Copiar gera).
+            var invited = new List<string>();
+            int at = (code ?? "").IndexOf('@');
+            if (at >= 0)
+            {
+                invited = code.Substring(at + 1).Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries).Take(6).ToList();
+                code = code.Substring(0, at);
+            }
             code = PairCode.Normalize(code);
             if (code == null) return "O código tem 16 letras e números, como ABCD-1234-EFGH-5678.";
             byte[] key = PairCode.Key(code);
             Link link = null;
             address = (address ?? "").Trim();
-            if (address.Length > 0)
+            if (address.Length == 0 && !Heard(key))
+            {
+                foreach (var a in invited)
+                {
+                    int p = 15200, c = a.LastIndexOf(':');
+                    if (c > 0 && !int.TryParse(a.Substring(c + 1), out p)) continue;
+                    if ((link = TryHost(c > 0 ? a.Substring(0, c) : a, p, key, 2500)) != null) break;
+                }
+                if (link == null) link = Search(SearchNets(), key);
+                if (link == null)
+                    return "Não encontrei o outro PC. Se eles estão em Wi-Fi ou roteadores diferentes, tente ao contrário: "
+                        + "vá ao outro PC e digite lá o código deste. Confira também se o Nexora está aberto nos dois.";
+            }
+            else if (address.Length > 0)
             {
                 int port = 15200, i = address.LastIndexOf(':');
                 if (i > 0) { if (!int.TryParse(address.Substring(i + 1), out port) || port < 1 || port > 65535) return "Porta inválida."; address = address.Substring(0, i); }
@@ -534,16 +557,104 @@ namespace Nexora
                 try { link = Establish(t, true, key); }
                 catch { t.Close(); return "O outro PC respondeu, mas recusou o código. Confira se digitou o que aparece nele."; }
             }
-            else
-            {
-                bool ok;
-                lock (gate) ok = found.Values.Any(f => Environment.TickCount - f.Seen < 15000 && f.Tag == PairCode.Tag(key, f.Id));
-                if (!ok) return "Nenhum PC desta rede está usando esse código. Confira o código ou informe o IP do outro PC.";
-            }
             UseCode(code, key);
             if (link != null) Spawn(delegate { RunLink(link); }, "rede-conexao");
             return null;
         }
+        bool Heard(byte[] key)
+        {
+            lock (gate) return found.Values.Any(f => Environment.TickCount - f.Seen < 15000 && f.Tag == PairCode.Tag(key, f.Id));
+        }
+        Link TryHost(string host, int port, byte[] key, int ms)
+        {
+            TcpClient t;
+            try { t = Connect(host, port, ms); } catch { return null; }
+            try { return Establish(t, true, key); } catch { t.Close(); return null; }
+        }
+
+        // ---------- busca em outras redes da casa ----------
+        // O anúncio automático não atravessa roteadores. Um PC atrás de um segundo roteador, porém, consegue
+        // abrir conexão para a rede do primeiro; por isso procuramos ali, porta a porta.
+        public int SearchPort = 15200;
+        public volatile bool Deaf; // testes: ignora anúncios, como se houvesse um roteador no meio
+        public Func<List<string>> SearchNets = HomeNets;
+
+        /// Redes /24 a procurar: as deste PC e a do roteador seguinte, se também for doméstica.
+        static List<string> HomeNets()
+        {
+            var r = new List<string>();
+            foreach (var n in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (n.OperationalStatus != OperationalStatus.Up) continue;
+                var p = n.GetIPProperties();
+                if (!p.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork)) continue;
+                foreach (var a in p.UnicastAddresses)
+                    if (a.Address.AddressFamily == AddressFamily.InterNetwork && IsPrivate(a.Address)) r.Add(Net24(a.Address));
+            }
+            try
+            {
+                using (var ping = new Ping())
+                    for (int ttl = 2; ttl <= 3; ttl++)
+                    {
+                        var rep = ping.Send("1.1.1.1", 800, new byte[8], new PingOptions(ttl, true));
+                        if (rep.Status != IPStatus.TtlExpired || !IsHome(rep.Address)) break; // já saiu da casa
+                        r.Add(Net24(rep.Address));
+                    }
+            }
+            catch (PingException) { }
+            return r.Distinct().Take(5).ToList();
+        }
+        static string Net24(IPAddress a) { var b = a.GetAddressBytes(); return b[0] + "." + b[1] + "." + b[2]; }
+        static bool IsPrivate(IPAddress a)
+        {
+            var b = a.GetAddressBytes();
+            return b.Length == 4 && (b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] < 32) || (b[0] == 192 && b[1] == 168));
+        }
+        /// Provedores usam 10.x por dentro; só aceita as faixas que roteadores domésticos trazem de fábrica.
+        public static bool IsHome(IPAddress a)
+        {
+            var b = a.GetAddressBytes();
+            return b.Length == 4 && ((b[0] == 192 && b[1] == 168) || (b[0] == 10 && b[1] == 0 && b[2] <= 1));
+        }
+        public Link Search(List<string> nets, byte[] key)
+        {
+            foreach (string net in nets)
+            {
+                var open = new List<string>();
+                for (int start = 1; start < 255 && !stop; start += 64)
+                {
+                    var batch = Enumerable.Range(start, Math.Min(64, 255 - start)).Select(i =>
+                    {
+                        var t = new TcpClient();
+                        return new { Host = net + "." + i, Tcp = t, Task = t.ConnectAsync(net + "." + i, SearchPort) };
+                    }).ToList();
+                    try { System.Threading.Tasks.Task.WaitAll(batch.Select(b => b.Task).ToArray(), 700); } catch (AggregateException) { }
+                    foreach (var b in batch)
+                    {
+                        if (b.Task.Status == System.Threading.Tasks.TaskStatus.RanToCompletion) open.Add(b.Host);
+                        b.Tcp.Close();
+                    }
+                }
+                foreach (string h in open.Take(16)) { var l = TryHost(h, SearchPort, key, 1500); if (l != null) return l; }
+            }
+            return null;
+        }
+        /// Se o roteador trocou o IP de um PC de outra rede, procura-o de novo onde estava.
+        void SearchLost()
+        {
+            List<string> nets; byte[] key;
+            lock (gate)
+            {
+                key = psk;
+                IPAddress a = null;
+                nets = Cfg.Peers.Where(p => !links.ContainsKey(p.Id) && IPAddress.TryParse(p.Address, out a) && IsPrivate(a))
+                    .Select(p => Net24(IPAddress.Parse(p.Address))).Distinct().Take(3).ToList();
+            }
+            if (nets.Count == 0 || links.Count > 0) return;
+            var l = Search(nets, key);
+            if (l != null) RunLink(l);
+        }
+
         public void NewCode() { string c = PairCode.New(); UseCode(c, PairCode.Key(c)); }
         void UseCode(string code, byte[] key)
         {

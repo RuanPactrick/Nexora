@@ -203,17 +203,21 @@
       <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="24,22,24,24">
           <TextBlock Text="Conectar outro PC" Style="{StaticResource H}"/>
-          <TextBlock Style="{StaticResource SoftText}" Text="Abra o Nexora no outro PC e digite lá este código:"/>
+          <TextBlock Style="{StaticResource SoftText}" Text="Abra o Nexora no outro PC e digite lá este código. O botão copia o código junto com o IP."/>
           <DockPanel Margin="0,10,0,0">
             <Button x:Name="Copy" DockPanel.Dock="Right" Content="Copiar" Padding="10,6" Margin="8,0,0,0" Background="{DynamicResource Bg}"/>
             <TextBox x:Name="MyCode" IsReadOnly="True" FontFamily="Consolas" FontSize="15" FontWeight="SemiBold"/>
           </DockPanel>
           <TextBlock x:Name="MyIp" Style="{StaticResource SoftText}" Margin="0,6,0,0"/>
           <TextBlock Style="{StaticResource SoftText}" Margin="0,16,0,6" Text="Ou digite aqui o código que aparece no outro:"/>
-          <TextBox x:Name="Code" FontFamily="Consolas" FontSize="15" MaxLength="24" CharacterCasing="Upper"/>
+          <TextBox x:Name="Code" FontFamily="Consolas" FontSize="15" MaxLength="120" CharacterCasing="Upper"/>
           <TextBlock x:Name="Seen" Style="{StaticResource SoftText}" Margin="0,6,0,0"/>
-          <Expander x:Name="IpBox" Header="Não encontrou? Informe o IP" Foreground="{DynamicResource Ink}" Margin="0,8,0,0" FontSize="13">
-            <TextBox x:Name="Ip" Margin="0,8,0,0"/>
+          <Expander x:Name="IpBox" Header="Os PCs estão em Wi-Fi diferentes?" Foreground="{DynamicResource Ink}" Margin="0,8,0,0" FontSize="13">
+            <StackPanel Margin="0,4,0,0">
+              <TextBlock Style="{StaticResource SoftText}" Text="Conecte a partir do PC que está no segundo roteador: digite nele o código e o IP do PC que está no roteador principal."/>
+              <TextBlock FontSize="13" Margin="0,10,0,4" Text="IP do outro PC"/>
+              <TextBox x:Name="Ip" FontFamily="Consolas" FontSize="15"/>
+            </StackPanel>
           </Expander>
           <Button x:Name="Join" Content="Conectar" Style="{StaticResource Primary}" Margin="0,12,0,0"/>
           <TextBlock x:Name="JoinMsg" TextWrapping="Wrap" FontSize="13" Margin="0,8,0,0" Foreground="{DynamicResource WarnInk}" Visibility="Collapsed"/>

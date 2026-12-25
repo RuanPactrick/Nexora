@@ -177,6 +177,10 @@ static class Tests
         var cells = a.LayoutCopy().Cells; cells[b.Cfg.MachineId] = new[] { 0, -5 }; a.SetLayout(cells);
         Is(Wait(() => c.LayoutCopy().Cells[b.Cfg.MachineId][1] == -5), "mudança de posição se propaga");
 
+        var ghost = MakeNode("Delta", 25314); ghost.SearchPort = 25399; ghost.SearchNets = () => new List<string> { "127.0.0" };
+        string other = PairCode.New();
+        Is((ghost.Join(other, "") ?? "").Contains("ao contrário"), "busca sem resultado orienta");
+        ghost.Stop();
         a.Get(b.Cfg.MachineId).Tcp.Close();
         Thread.Sleep(300);
         Is(Wait(() => a.Get(b.Cfg.MachineId) != null && b.Get(a.Cfg.MachineId) != null, 20000), "reconecta sozinho");
@@ -186,6 +190,24 @@ static class Tests
         a.Stop(); b.Stop(); c.Stop();
         var again = Config.Load(Path.Combine(tmp, "Beta"));
         Is(again.Code == b.Cfg.Code && again.MachineId == b.Cfg.MachineId && !File.ReadAllText(Path.Combine(tmp, "Beta", "config.json")).Contains(b.Cfg.Code), "configuração salva sem o código em claro");
+    }
+
+    /// Dois PCs que não se ouvem por anúncio, como em roteadores diferentes.
+    static void Routers()
+    {
+        Node a = MakeNode("Alfa", 25361), b = MakeNode("Beta", 25362), c = MakeNode("Gama", 25363);
+        foreach (var n in new[] { a, b, c }) n.Deaf = true;
+        b.SearchPort = 25361; b.SearchNets = () => new List<string> { "127.0.0" };
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        string e = b.Join(a.Cfg.Code, "");
+        Is(e == null && Wait(() => a.Links().Count == 1 && b.Links().Count == 1), "busca encontra pelo código: " + e);
+        Console.WriteLine("  busca em " + sw.ElapsedMilliseconds + " ms");
+        c.SearchNets = () => new List<string>();
+        e = c.Join(a.Cfg.Code.ToLower() + "@127.0.0.1:25399,127.0.0.1:25361", "");
+        Is(e == null && Wait(() => a.Links().Count == 2), "convite tenta cada IP: " + e);
+        Is(Node.IsHome(IPAddress.Parse("192.168.100.1")) && Node.IsHome(IPAddress.Parse("10.0.0.1")) && !Node.IsHome(IPAddress.Parse("10.50.3.1"))
+            && !Node.IsHome(IPAddress.Parse("100.64.0.1")) && !Node.IsHome(IPAddress.Parse("200.217.223.1")), "não procura na rede do provedor");
+        a.Stop(); b.Stop(); c.Stop();
     }
 
     static void Files()
@@ -301,7 +323,7 @@ static class Tests
             Is(ClipSync.ParseDrop(ClipSync.BuildDrop(new[] { "C:\\á.txt", "D:\\b" })).SequenceEqual(new[] { "C:\\á.txt", "D:\\b" }), "lista de arquivos");
             Routing(); Receiving(); Crypto();
         }
-        try { if (g == "rede" || g == "tudo") Network(); if (g == "arquivos" || g == "tudo") Files(); if (g == "dentro") RealClipboard(args[1]); }
+        try { if (g == "rede" || g == "tudo") Network(); if (g == "arquivos" || g == "tudo") Files(); if (g == "roteadores" || g == "tudo") Routers(); if (g == "dentro") RealClipboard(args[1]); }
         finally { try { Directory.Delete(tmp, true); } catch { } }
         Console.WriteLine(g + ": " + ok + " verificações ok, " + fail + " falhas");
         return fail == 0 ? 0 : 1;

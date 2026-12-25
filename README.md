@@ -22,6 +22,15 @@ Um só mouse e teclado para vários PCs com Windows. Leve o cursor até a borda 
 2. Em um deles, digite o código que aparece no outro e clique em **Conectar**.
 3. Arraste as telas para a posição real na mesa.
 
+### PCs em Wi-Fi ou roteadores diferentes
+
+A busca automática cobre a própria rede e a do roteador acima dela. Se não encontrar:
+
+1. Vá ao PC que está no **segundo** roteador.
+2. Digite nele o código e o IP do PC que está no roteador **principal**.
+
+O caminho contrário costuma ser bloqueado pelo segundo roteador. Redes de convidados e internets separadas não se enxergam; nesse caso, ponha os dois PCs na mesma rede.
+
 Feche programas parecidos, como o Mouse without Borders, antes de usar.
 
 | Atalho | Ação |

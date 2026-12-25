@@ -22,7 +22,7 @@ using WF = System.Windows.Forms;
 
 [assembly: AssemblyTitle("Nexora")]
 [assembly: AssemblyProduct("Nexora")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 namespace Nexora
@@ -216,7 +216,7 @@ namespace Nexora
 
             F<Button>("Copy").Click += delegate
             {
-                try { Clipboard.SetText(cfg.Code); F<TextBlock>("Status").Text = "Código copiado."; }
+                try { string ips = LocalIps().Replace(", ", ","); Clipboard.SetText(cfg.Code + (ips.Length > 0 ? "@" + ips : "")); F<TextBlock>("Status").Text = "Convite copiado. Cole no campo de código do outro PC."; }
                 catch (COMException) { F<TextBlock>("Status").Text = "A área de transferência está ocupada. Tente de novo."; }
             };
             F<Button>("Join").Click += delegate { Join(); };
@@ -270,7 +270,7 @@ namespace Nexora
             var b = F<Button>("Join");
             if (!b.IsEnabled) return;
             string code = F<TextBox>("Code").Text, ip = F<TextBox>("Ip").Text;
-            b.IsEnabled = false; b.Content = "Conectando...";
+            b.IsEnabled = false; b.Content = "Procurando o outro PC...";
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string err;
@@ -280,6 +280,7 @@ namespace Nexora
                     b.IsEnabled = true; b.Content = "Conectar";
                     var m = F<TextBlock>("JoinMsg");
                     m.Text = err ?? "";
+                    if (err != null) F<Expander>("IpBox").IsExpanded = true;
                     m.Visibility = err == null ? Visibility.Collapsed : Visibility.Visible;
                     if (err == null) { F<TextBox>("Code").Text = ""; F<TextBox>("Ip").Text = ""; F<TextBlock>("Status").Text = "Código aceito. Conectando os PCs..."; }
                 });
@@ -338,7 +339,7 @@ namespace Nexora
             if (warnTick++ % 3 == 0)
             {
                 warning = Warning();
-                F<TextBlock>("MyIp").Text = "Este PC: " + cfg.Name + "  " + LocalIps();
+                F<TextBlock>("MyIp").Text = "IP deste PC: " + LocalIps();
             }
             F<TextBlock>("Warn").Text = warning ?? "";
             F<Border>("WarnBox").Visibility = warning == null ? Visibility.Collapsed : Visibility.Visible;
