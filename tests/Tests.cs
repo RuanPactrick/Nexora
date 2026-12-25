@@ -1,0 +1,309 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Transborda;
+
+class FakeHost : IRouterHost
+{
+    public Box[] Local = { new Box(0, 0, 1920, 1080) };
+    public Dictionary<string, Box[]> Peers = new Dictionary<string, Box[]>();
+    public LayoutState Lay = new LayoutState();
+    public List<string> Log = new List<string>();
+    public HashSet<int> DownKeys = new HashSet<int>();
+    public int T = 1000; public bool Full, Remote; public string Cur;
+    public Box[] LocalScreens() { return Local; }
+    public Box[] PeerScreens(string id) { Box[] b; return Peers.TryGetValue(id, out b) ? b : null; }
+    public LayoutState Layout() { return Lay; }
+    public void Send(string id, byte[] m) { Log.Add(id + ":" + (M)m[0] + " " + string.Join(",", Enumerable.Range(0, (m.Length - 1) / 4).Select(i => Msg.Int(m, i)))); }
+    public void SetCursor(int x, int y) { Cur = x + "," + y; }
+    public void BeginRemote() { Remote = true; }
+    public void EndRemote() { Remote = false; }
+    public bool KeyIsDown(int vk) { return DownKeys.Contains(vk); }
+    public bool Fullscreen() { return Full; }
+    public int Now() { return T; }
+    public void StateChanged() { }
+}
+
+static class Tests
+{
+    static int fail, ok;
+    static void Is(bool c, string n) { if (c) ok++; else { fail++; Console.WriteLine("FALHOU: " + n); } }
+    static bool Wait(Func<bool> f, int ms = 15000) { for (int i = 0; i < ms / 20; i++) { if (f()) return true; Thread.Sleep(20); } return false; }
+    static string tmp = Path.Combine(Path.GetTempPath(), "transborda-teste-" + Guid.NewGuid().ToString("N"));
+
+    static Router R(out FakeHost h, Action<Config> c = null)
+    {
+        h = new FakeHost();
+        h.Lay.Cells["A"] = new[] { 0, 0 }; h.Lay.Cells["B"] = new[] { 1, 0 }; h.Lay.Cells["C"] = new[] { 2, 0 };
+        h.Peers["B"] = new[] { new Box(0, 0, 1280, 720) };
+        h.Peers["C"] = new[] { new Box(0, 0, 3840, 2160) };
+        var cfg = new Config { MachineId = "A" };
+        if (c != null) c(cfg);
+        return new Router(h, cfg);
+    }
+
+    static void Routing()
+    {
+        FakeHost h;
+        var r = R(out h);
+        Is(!r.OnMove(500, 500, 400, 400), "movimento normal passa");
+        Is(!r.OnMove(-5, 500, 0, 500), "sem vizinho à esquerda não troca");
+        Is(!r.OnMove(1925, 5, 1919, 5), "canto bloqueado");
+        Is(r.OnMove(1925, 540, 1919, 540) && r.Active == "B" && h.Remote, "borda direita leva a B");
+        Is(h.Log.Last() == "B:Enter 0,360", "entra proporcional: " + h.Log.Last());
+        Is(r.OnMove(970, 545, 960, 540) && h.Log.Last() == "B:Move 10,365", "movimento relativo: " + h.Log.Last());
+        r.OnKey(0x41, 30, false, false); r.OnButton(0, true);
+        Is(h.Log.Contains("B:Key 65,30,0,1") && h.Log.Last() == "B:Button 0,1", "tecla e botão vão para B");
+        r.OnMove(960 + 3000, 540, 960, 540);
+        Is(r.Active == "B", "não troca com botão pressionado");
+        r.OnButton(0, false);
+        r.OnMove(961, 540, 960, 540);
+        Is(r.Active == "C", "B leva a C");
+        Is(h.Log.Contains("B:Key 65,30,0,0") && h.Log.Contains("B:Leave "), "solta tecla ao sair de B");
+        r.OnMove(955, 540, 960, 540);
+        Is(r.Active == "B", "C volta para B");
+        r.OnMove(-3000, 540, 960, 540);
+        Is(r.Active == null && !h.Remote && h.Cur.StartsWith("1919,"), "volta para A pela borda: " + h.Cur);
+
+        r = R(out h); h.Peers.Remove("B");
+        r.OnMove(1925, 540, 1919, 540);
+        Is(r.Active == "C", "pula PC desconectado");
+        r.PeerLost("C");
+        Is(r.Active == null && !h.Remote, "queda da conexão devolve o controle");
+
+        r = R(out h, c => c.Wrap = true);
+        r.OnMove(-5, 540, 0, 540);
+        Is(r.Active == "C", "dar a volta");
+
+        r = R(out h, c => c.EdgeDelayMs = 200);
+        r.OnMove(1925, 540, 1919, 540); Is(r.Active == null, "resistência segura");
+        h.T += 100; r.OnMove(1925, 540, 1919, 540); Is(r.Active == null, "resistência ainda segura");
+        h.T += 120; r.OnMove(1925, 540, 1919, 540); Is(r.Active == "B", "resistência vencida");
+
+        r = R(out h, c => c.SkipFullscreen = true); h.Full = true;
+        r.OnMove(1925, 540, 1919, 540); Is(r.Active == null, "tela cheia segura");
+
+        r = R(out h); r.Locked = true;
+        r.OnMove(1925, 540, 1919, 540); Is(r.Active == null, "cursor preso");
+
+        r = R(out h);
+        h.DownKeys.Add(0xA2); h.DownKeys.Add(0xA4);
+        Is(!r.OnKey(0xA2, 29, false, false) && !r.OnKey(0xA4, 56, false, false), "ctrl/alt passam");
+        Is(r.OnKey(0x71, 60, false, false) && r.Active == "B", "Ctrl+Alt+F2 vai a B");
+        int n = h.Log.Count;
+        Is(r.OnKey(0x71, 60, false, true) && !r.OnKey(0xA2, 29, false, true) && !r.OnKey(0xA4, 56, false, true) && h.Log.Count == n, "soltar o atalho não vaza para B");
+        r.OnKey(0xA2, 29, false, false); r.OnKey(0xA4, 56, false, false);
+        Is(r.OnKey(0x24, 71, true, false) && r.Active == null && h.Log.Contains("B:Key 162,29,0,0"), "Ctrl+Alt+Home volta e solta ctrl");
+
+        r = R(out h); r.GoTo("B"); r.PeerEntered("B");
+        Is(r.Active == null && r.Controller == "B", "ser controlado encerra o controle");
+
+        r = R(out h); r.GoTo("B"); r.PeerMovedItself("B", 1279, 300); r.OnMove(970, 540, 960, 540);
+        Is(r.Active == "C", "acompanha o mouse físico do outro PC");
+
+        r = R(out h);
+        h.Local = new[] { new Box(0, 0, 1920, 1080), new Box(1920, 0, 3840, 1080) };
+        Is(!r.OnMove(1925, 540, 1919, 540) && r.Active == null, "vai ao segundo monitor antes");
+        r.OnMove(3850, 540, 3839, 540); Is(r.Active == "B", "sai pelo último monitor");
+    }
+
+    class Rec : ISink
+    {
+        public List<string> L = new List<string>();
+        public void Move(int x, int y) { L.Add("m" + x + "," + y); } public void Button(int b, bool d) { L.Add("b" + b + d); }
+        public void Wheel(int d, bool h) { L.Add("w" + d); } public void Key(int v, int s, bool e, bool d) { L.Add("k" + v + d); }
+    }
+    static void Receiving()
+    {
+        var s = new Rec(); var r = new Receiver(s);
+        r.Handle("X", Msg.Ints(M.Key, 65, 30, 0, 1)); Is(s.L.Count == 0, "ignora entrada sem Enter");
+        r.Handle("X", Msg.Ints(M.Enter, 5, 6)); r.Handle("X", Msg.Ints(M.Key, 65, 30, 0, 1));
+        r.Handle("Y", Msg.Ints(M.Key, 66, 30, 0, 1)); Is(!s.L.Contains("k66True"), "ignora quem não está no controle");
+        r.Drop("X"); Is(s.L.Last() == "k65False", "solta teclas na queda");
+    }
+
+    static void Crypto()
+    {
+        Func<byte[], byte[], Tuple<SecureChannel, SecureChannel>> pair = (k1, k2) =>
+        {
+            var l = new TcpListener(IPAddress.Loopback, 0); l.Start();
+            var c = new TcpClient(); c.Connect((IPEndPoint)l.LocalEndpoint); var srv = l.AcceptTcpClient(); l.Stop();
+            c.ReceiveTimeout = srv.ReceiveTimeout = 3000;
+            var t = Task.Run(() => SecureChannel.Handshake(srv.GetStream(), false, Guid.NewGuid().ToString("N"), k2));
+            var a = SecureChannel.Handshake(c.GetStream(), true, Guid.NewGuid().ToString("N"), k1);
+            return Tuple.Create(a, t.Result);
+        };
+        byte[] key = PairCode.Key("ABCD-1234-EFGH-5678"), bad = PairCode.Key("ABCD-1234-EFGH-5679");
+        var p = pair(key, key);
+        var big = new byte[300000]; new Random(1).NextBytes(big);
+        var w = Task.Run(() => { p.Item1.Write(new byte[] { 7 }); p.Item1.Write(big); });
+        Is(p.Item2.Read()[0] == 7 && p.Item2.Read().SequenceEqual(big), "cifra ida"); w.Wait();
+        p.Item2.Write(new byte[] { 9 }); Is(p.Item1.Read()[0] == 9, "cifra volta");
+        var q = pair(key, bad); q.Item1.Write(new byte[] { 1 });
+        bool thrown = false; try { q.Item2.Read(); } catch { thrown = true; } Is(thrown, "código errado é recusado");
+        Is(PairCode.Normalize("abcd 1234efgh-5678") == "ABCD-1234-EFGH-5678" && PairCode.Normalize("abc") == null && PairCode.Normalize("ABCD-1234-EFGH-567*") == null, "normaliza código");
+        Is(PairCode.Normalize(PairCode.New()) != null, "código novo é válido");
+    }
+
+    static Node MakeNode(string n, int port)
+    {
+        var c = Config.Load(Path.Combine(tmp, n)); c.Name = n; c.Port = port;
+        var x = new Node(c); x.Transfers.DownloadDir = Path.Combine(tmp, n, "dl"); x.Transfers.ClipDir = Path.Combine(tmp, n, "clip");
+        x.Start(); return x;
+    }
+    static string Lay(Node n) { var l = n.LayoutCopy(); return string.Join(";", l.Order().Select(i => i + l.Cells[i][0] + "," + l.Cells[i][1])); }
+
+    static void Network()
+    {
+        Node a = MakeNode("Alfa", 25311), b = MakeNode("Beta", 25312), c = MakeNode("Gama", 25313);
+        Is(b.Join("AAAA-AAAA-AAAA-AAAA", "127.0.0.1:25311") != null && b.Cfg.Code != "AAAA-AAAA-AAAA-AAAA", "código errado não altera o grupo");
+        Is(b.Join(a.Cfg.Code, "127.0.0.1:25399") != null, "endereço errado avisa");
+        string e = b.Join(a.Cfg.Code, "127.0.0.1:25311");
+        Is(e == null, "entra com código: " + e);
+        Is(Wait(() => a.Links().Count == 1 && b.Links().Count == 1), "A e B conectados");
+        Is(c.Join(b.Cfg.Code, "127.0.0.1:25312") == null && Wait(() => b.Links().Count == 2 && c.Links().Count >= 1), "C entra");
+        bool mesh = Wait(() => a.Links().Count == 2 && c.Links().Count == 2, 12000);
+        Console.WriteLine("  descoberta automática A-C nesta máquina: " + (mesh ? "sim" : "não"));
+        if (!mesh) { c.Join(a.Cfg.Code, "127.0.0.1:25311"); }
+        Is(mesh, "descoberta forma a malha");
+        Is(Wait(() => Lay(a) == Lay(b) && Lay(b) == Lay(c) && a.LayoutCopy().Cells.Count == 3), "posições iguais nos três");
+        var cells = a.LayoutCopy().Cells; cells[b.Cfg.MachineId] = new[] { 0, -5 }; a.SetLayout(cells);
+        Is(Wait(() => c.LayoutCopy().Cells[b.Cfg.MachineId][1] == -5), "mudança de posição se propaga");
+
+        a.Get(b.Cfg.MachineId).Tcp.Close();
+        Thread.Sleep(300);
+        Is(Wait(() => a.Get(b.Cfg.MachineId) != null && b.Get(a.Cfg.MachineId) != null, 20000), "reconecta sozinho");
+        a.NewCode();
+        Is(Wait(() => b.Get(a.Cfg.MachineId) == null) && a.Links().Count == 0, "novo código sai do grupo");
+        Thread.Sleep(5000); Is(a.Links().Count == 0, "e continua fora");
+        a.Stop(); b.Stop(); c.Stop();
+        var again = Config.Load(Path.Combine(tmp, "Beta"));
+        Is(again.Code == b.Cfg.Code && again.MachineId == b.Cfg.MachineId && !File.ReadAllText(Path.Combine(tmp, "Beta", "config.json")).Contains(b.Cfg.Code), "configuração salva sem o código em claro");
+    }
+
+    static void Files()
+    {
+        Node a = MakeNode("Alfa", 25321), b = MakeNode("Beta", 25322);
+        Is(b.Join(a.Cfg.Code, "127.0.0.1:25321") == null && Wait(() => a.Links().Count == 1 && b.Links().Count == 1), "conecta");
+        string src = Path.Combine(tmp, "origem"), dir = Path.Combine(src, "Pasta ção");
+        Directory.CreateDirectory(Path.Combine(dir, "vazia"));
+        var data = new byte[30 * 1024 * 1024 + 17]; new Random(2).NextBytes(data);
+        File.WriteAllBytes(Path.Combine(dir, "grande.bin"), data); File.WriteAllText(Path.Combine(dir, "zero.txt"), "");
+        string solo = Path.Combine(src, "nota é.txt"); File.WriteAllText(solo, "olá");
+        int got = 0; string note = null; b.Transfers.FilesReceived += (f, l) => got++; a.Notice += s => note = s;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        a.Transfers.SendFiles(b.Cfg.MachineId, new[] { dir, solo });
+        Is(Wait(() => got == 1, 30000), "arquivos chegam: " + note);
+        Console.WriteLine("  30 MB em " + sw.ElapsedMilliseconds + " ms");
+        string dl = b.Transfers.DownloadDir;
+        Is(File.ReadAllBytes(Path.Combine(dl, "Pasta ção", "grande.bin")).SequenceEqual(data), "conteúdo idêntico");
+        Is(Directory.Exists(Path.Combine(dl, "Pasta ção", "vazia")) && new FileInfo(Path.Combine(dl, "Pasta ção", "zero.txt")).Length == 0 && File.ReadAllText(Path.Combine(dl, "nota é.txt")) == "olá", "pasta vazia, arquivo vazio e acentos");
+        a.Transfers.SendFiles(b.Cfg.MachineId, new[] { solo });
+        Is(Wait(() => File.Exists(Path.Combine(dl, "nota é (2).txt"))), "não sobrescreve");
+
+        byte[] cb = null; List<string> cf = null; b.Transfers.ClipReceived += x => cb = x; b.Transfers.ClipFilesReceived += x => cf = x;
+        var clip = new Dictionary<string, byte[]> { { "text", Encoding.Unicode.GetBytes("ação\0") } };
+        a.Transfers.SendClip(ClipSync.Pack(clip));
+        Is(Wait(() => cb != null) && Encoding.Unicode.GetString(ClipSync.Unpack(cb)["text"]) == "ação\0", "texto copiado chega");
+        a.Transfers.SendClipFiles(new[] { solo }, 1000); Is(Wait(() => cf != null) && File.ReadAllText(cf[0]) == "olá", "arquivo copiado chega");
+        note = null; a.Transfers.SendClipFiles(new[] { dir }, 1000); Is(Wait(() => note != null) && note.Contains("passam"), "limite avisa");
+
+        // PC do grupo tentando gravar fora da pasta
+        var evil = a.Get(b.Cfg.MachineId);
+        evil.SendBulk(Msg.Text(M.StreamBegin, "999|" + Json.To(new StreamHead { Kind = "files", Total = 1, Files = new List<FileEntry> { new FileEntry { Path = "..\\fora.txt", Size = 1 } } })));
+        Thread.Sleep(400); Is(!File.Exists(Path.Combine(tmp, "Beta", "fora.txt")) && a.Get(b.Cfg.MachineId) != null, "caminho malicioso recusado");
+        a.Stop(); b.Stop();
+    }
+
+    // A área de transferência pertence à "window station". Criar uma própria deixa a do usuário intocada.
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct SI { public int cb; public string r, desktop, title; public int x, y, w, h, cx, cy, fill, flags; public short show, cb2; public IntPtr r2, i, o, e; }
+    [StructLayout(LayoutKind.Sequential)] struct PI { public IntPtr p, t; public int pid, tid; }
+    [DllImport("user32", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateWindowStation(string n, int f, uint a, IntPtr s);
+    [DllImport("user32", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateDesktop(string n, IntPtr d, IntPtr m, int f, uint a, IntPtr s);
+    [DllImport("user32")] static extern IntPtr GetProcessWindowStation();
+    [DllImport("user32", SetLastError = true)] static extern bool SetProcessWindowStation(IntPtr h);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern bool GetUserObjectInformation(IntPtr h, int i, StringBuilder s, int n, out int need);
+    [DllImport("kernel32")] static extern IntPtr GetStdHandle(int n);
+    [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcess(string a, StringBuilder c, IntPtr p, IntPtr t, bool inh, int f, IntPtr e, string d, ref SI si, out PI pi);
+    [DllImport("kernel32")] static extern uint WaitForSingleObject(IntPtr h, uint ms);
+    [DllImport("kernel32")] static extern bool GetExitCodeProcess(IntPtr h, out int c);
+    static string StationName() { var b = new StringBuilder(200); int n; GetUserObjectInformation(GetProcessWindowStation(), 2, b, 400, out n); return b.ToString(); }
+
+    static int IsolatedClipboard()
+    {
+        IntPtr old = GetProcessWindowStation(), ws = CreateWindowStation(null, 0, 0x37F, IntPtr.Zero);
+        if (ws == IntPtr.Zero || !SetProcessWindowStation(ws)) { Console.WriteLine("FALHOU: criar window station " + Marshal.GetLastWin32Error()); return 1; }
+        string name = StationName();
+        IntPtr desk = CreateDesktop("teste", IntPtr.Zero, IntPtr.Zero, 0, 0x1FF, IntPtr.Zero);
+        SetProcessWindowStation(old);
+        var si = new SI { desktop = name + "\\teste", flags = 0x100, i = GetStdHandle(-10), o = GetStdHandle(-11), e = GetStdHandle(-12) };
+        si.cb = Marshal.SizeOf(typeof(SI));
+        PI pi; int code = 1;
+        string exe = System.Reflection.Assembly.GetExecutingAssembly().Location;
+        if (desk == IntPtr.Zero || !CreateProcess(exe, new StringBuilder("\"" + exe + "\" dentro " + name), IntPtr.Zero, IntPtr.Zero, true, 0, IntPtr.Zero, null, ref si, out pi))
+        { Console.WriteLine("FALHOU: abrir sessão isolada " + Marshal.GetLastWin32Error()); return 1; }
+        WaitForSingleObject(pi.p, 50000); GetExitCodeProcess(pi.p, out code);
+        return code;
+    }
+    static T Sta<T>(Func<T> f)
+    {
+        T r = default(T); Exception x = null;
+        var t = new Thread(() => { try { r = f(); } catch (Exception e) { x = e; } }); t.SetApartmentState(ApartmentState.STA); t.Start(); t.Join();
+        if (x != null) throw x; return r;
+    }
+    static void RealClipboard(string station)
+    {
+        if (StationName() != station || station == "WinSta0") { Is(false, "sessão isolada"); return; } // nunca toca na área do usuário
+        Node a = MakeNode("Alfa", 25351), b = MakeNode("Beta", 25352);
+        Is(b.Join(a.Cfg.Code, "127.0.0.1:25351") == null && Wait(() => a.Links().Count == 1 && b.Links().Count == 1), "conecta");
+        byte[] got = null; List<string> files = null; int n = 0;
+        b.Transfers.ClipReceived += x => { got = x; n++; }; b.Transfers.ClipFilesReceived += x => files = x;
+        new ClipSync(a).Start();
+        Sta(() => { var d = new System.Windows.Forms.DataObject(); d.SetData("UnicodeText", "ação €"); d.SetData("Rich Text Format", "{\\rtf1 oi}"); System.Windows.Forms.Clipboard.SetDataObject(d, true, 10, 50); return 0; });
+        Is(Wait(() => got != null, 6000) && Encoding.Unicode.GetString(ClipSync.Unpack(got)["text"]).StartsWith("ação €") && ClipSync.Unpack(got).ContainsKey("Rich Text Format"), "copiar texto formatado envia");
+        got = null;
+        Sta(() => { var bmp = new System.Drawing.Bitmap(300, 200); bmp.SetPixel(5, 7, System.Drawing.Color.Red); System.Windows.Forms.Clipboard.SetImage(bmp); return 0; });
+        Is(Wait(() => got != null, 6000), "copiar imagem envia");
+        byte[] image = got; int before;
+        b.Transfers.SendClip(ClipSync.Pack(new Dictionary<string, byte[]> { { "text", Encoding.Unicode.GetBytes("vindo de B: ã\0") } }));
+        Thread.Sleep(600); before = n;
+        Is(Sta(() => System.Windows.Forms.Clipboard.GetText()) == "vindo de B: ã", "texto recebido pode ser colado");
+        Thread.Sleep(600); Is(n == before, "não devolve o que recebeu (sem eco)");
+        b.Transfers.SendClip(image);
+        Is(Wait(() => Sta(() => { var i = System.Windows.Forms.Clipboard.GetImage() as System.Drawing.Bitmap; return i != null && i.Width == 300 && i.GetPixel(5, 7).R == 255 && i.GetPixel(5, 7).G == 0; }), 6000), "imagem recebida pode ser colada");
+        string f = Path.Combine(tmp, "é um.txt"); File.WriteAllText(f, "x");
+        b.Transfers.SendClipFiles(new[] { f }, 1000);
+        Is(Wait(() => Sta(() => System.Windows.Forms.Clipboard.GetFileDropList().Count == 1), 6000) && File.Exists(Sta(() => System.Windows.Forms.Clipboard.GetFileDropList()[0])), "arquivo recebido pode ser colado");
+        Sta(() => { var l = new System.Collections.Specialized.StringCollection(); l.Add(f); System.Windows.Forms.Clipboard.SetFileDropList(l); return 0; });
+        Is(Wait(() => files != null, 6000), "copiar arquivo envia");
+        got = null;
+        Sta(() => { var d = new System.Windows.Forms.DataObject(); d.SetData("UnicodeText", "senha"); d.SetData("ExcludeClipboardContentFromMonitorProcessing", new MemoryStream(new byte[] { 1 })); System.Windows.Forms.Clipboard.SetDataObject(d, true, 10, 50); return 0; });
+        Thread.Sleep(1000); Is(got == null, "senha marcada como privada não é enviada");
+        a.Stop(); b.Stop();
+    }
+
+    static int Main(string[] args)
+    {
+        Console.OutputEncoding = Encoding.UTF8;
+        string g = args.Length > 0 ? args[0] : "tudo";
+        if (g == "clipboard") return IsolatedClipboard();
+        if (g == "logica" || g == "tudo")
+        {
+            foreach (var bad in new[] { "..\\a", "a\\..\\b", "C:\\x", "\\\\s\\x", "a:b", "", "CON", "nul.txt", "a\\", "a/b", "x." }) Is(!Transfers.SafePath(bad), "SafePath " + bad);
+            Is(Transfers.SafePath("Pasta ção\\b.tar.gz"), "SafePath bom");
+            Is(ClipSync.ParseDrop(ClipSync.BuildDrop(new[] { "C:\\á.txt", "D:\\b" })).SequenceEqual(new[] { "C:\\á.txt", "D:\\b" }), "lista de arquivos");
+            Routing(); Receiving(); Crypto();
+        }
+        try { if (g == "rede" || g == "tudo") Network(); if (g == "arquivos" || g == "tudo") Files(); if (g == "dentro") RealClipboard(args[1]); }
+        finally { try { Directory.Delete(tmp, true); } catch { } }
+        Console.WriteLine(g + ": " + ok + " verificações ok, " + fail + " falhas");
+        return fail == 0 ? 0 : 1;
+    }
+}
