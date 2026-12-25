@@ -20,12 +20,12 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using WF = System.Windows.Forms;
 
-[assembly: AssemblyTitle("Transborda")]
-[assembly: AssemblyProduct("Transborda")]
+[assembly: AssemblyTitle("Nexora")]
+[assembly: AssemblyProduct("Nexora")]
 [assembly: AssemblyVersion("1.0.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
-namespace Transborda
+namespace Nexora
 {
     /// Só para testes (--simular): registra o que seria digitado, sem mexer no PC.
     class LogSink : ISink
@@ -43,9 +43,9 @@ namespace Transborda
         [STAThread]
         static void Main(string[] args)
         {
-            string dir = Arg(args, "--dados") ?? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Transborda");
+            string dir = Arg(args, "--dados") ?? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Nexora");
             bool simulate = args.Contains("--simular"), restart = args.Contains("--reinicio");
-            string key = "Transborda-" + (uint)StableHash(System.IO.Path.GetFullPath(dir).ToLowerInvariant());
+            string key = "Nexora-" + (uint)StableHash(System.IO.Path.GetFullPath(dir).ToLowerInvariant());
             var show = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\" + key + "-mostrar");
             using (var mutex = new Mutex(false, "Local\\" + key))
             {
@@ -97,9 +97,10 @@ namespace Transborda
             Theme();
             using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("MainWindow.xaml")) win = (Window)XamlReader.Load(s);
             map = F<Canvas>("Map");
-            using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("transborda.ico"))
+            using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("nexora.ico"))
                 win.Icon = System.Windows.Media.Imaging.BitmapFrame.Create(s, System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
-            if (simulate) win.Title = "Transborda (simulação) - " + cfg.Name;
+            if (simulate) win.Title = "Nexora (simulação) - " + cfg.Name;
+            win.SourceInitialized += delegate { TitleBar(); };
             BindOptions();
             BuildTray();
 
@@ -124,7 +125,7 @@ namespace Transborda
             {
                 string s = (files.Count > 1 ? files.Count + " itens recebidos" : System.IO.Path.GetFileName(files[0]) + " recebido") + " de " + from + ".";
                 Say(s);
-                app.Dispatcher.BeginInvoke((Action)delegate { tray.ShowBalloonTip(4000, "Transborda", s, WF.ToolTipIcon.None); });
+                app.Dispatcher.BeginInvoke((Action)delegate { tray.ShowBalloonTip(4000, "Nexora", s, WF.ToolTipIcon.None); });
             };
             input.StateChangedEvent += () => app.Dispatcher.BeginInvoke((Action)Refresh);
 
@@ -160,20 +161,34 @@ namespace Transborda
         }
         void Say(string s) { app.Dispatcher.BeginInvoke((Action)delegate { F<TextBlock>("Status").Text = s; }); }
 
+        bool Dark()
+        {
+            if (cfg.Theme != null) return cfg.Theme == "escuro";
+            try { return Convert.ToInt32(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1)) == 0; }
+            catch { return false; }
+        }
+        void TitleBar()
+        {
+            IntPtr h = new System.Windows.Interop.WindowInteropHelper(win).Handle;
+            int on = Dark() ? 1 : 0;
+            if (h != IntPtr.Zero) Native.DwmSetWindowAttribute(h, 20, ref on, 4);
+        }
         void Theme()
         {
-            bool light = true;
-            try { light = Convert.ToInt32(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1)) != 0; } catch { }
+            bool light = !Dark();
             string[] k = { "Bg", "Raised", "Desk", "Ink", "Soft", "Line", "Off", "Accent", "OnAccent", "WarnBg", "WarnInk", "Screen" };
             string[] v = light
-                ? new[] { "#F4F6F5", "#FFFFFF", "#DFE6E3", "#17211E", "#55635E", "#D3DBD8", "#A3AFAB", "#0B6B57", "#FFFFFF", "#FCEBCB", "#7A4300", "#FFFFFF" }
-                : new[] { "#141917", "#1C2320", "#0D1110", "#E9EFEC", "#A0AFA9", "#303A36", "#56645E", "#57CDB0", "#06251D", "#3B2C10", "#F6CB82", "#26302C" };
+                ? new[] { "#FFFFFF", "#FAF8FF", "#EFE8FC", "#1B1127", "#625573", "#DCD0F0", "#A99ABF", "#6D28D9", "#FFFFFF", "#FFF0CC", "#744200", "#FFFFFF" }
+                : new[] { "#08060C", "#110D19", "#040306", "#F3EEFB", "#AEA1C2", "#2E2440", "#5B4D73", "#A974FF", "#14042B", "#33260B", "#F8CE86", "#1A1427" };
             for (int i = 0; i < k.Length; i++)
             {
                 var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(v[i]));
                 b.Freeze();
                 app.Resources[k[i]] = b;
             }
+            if (win == null) return;
+            TitleBar();
+            Refresh();
         }
         Brush B(string k) { return (Brush)app.Resources[k]; }
 
@@ -181,6 +196,9 @@ namespace Transborda
         void BindOptions()
         {
             loading = true;
+            F<RadioButton>(Dark() ? "TDark" : "TLight").IsChecked = true;
+            F<RadioButton>("TDark").Checked += delegate { cfg.Theme = "escuro"; cfg.Save(); Theme(); };
+            F<RadioButton>("TLight").Checked += delegate { cfg.Theme = "claro"; cfg.Save(); Theme(); };
             Opt("OClip", () => cfg.ShareClipboard, x => { cfg.ShareClipboard = x; F<CheckBox>("OClipFiles").IsEnabled = x; });
             Opt("OClipFiles", () => cfg.ShareClipboardFiles, x => cfg.ShareClipboardFiles = x);
             F<CheckBox>("OClipFiles").Content = "Incluir arquivos (até " + cfg.ClipboardFilesLimitMB + " MB)";
@@ -239,12 +257,12 @@ namespace Transborda
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         static bool Autostart()
         {
-            using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && (k.GetValue("Transborda") as string ?? "").StartsWith("\"" + Exe + "\"", StringComparison.OrdinalIgnoreCase);
+            using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && (k.GetValue("Nexora") as string ?? "").StartsWith("\"" + Exe + "\"", StringComparison.OrdinalIgnoreCase);
         }
         static void SetAutostart(bool on)
         {
             using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
-                if (on) k.SetValue("Transborda", "\"" + Exe + "\" --bandeja"); else k.DeleteValue("Transborda", false);
+                if (on) k.SetValue("Nexora", "\"" + Exe + "\" --bandeja"); else k.DeleteValue("Nexora", false);
         }
 
         void Join()
@@ -272,15 +290,15 @@ namespace Transborda
         void BuildTray()
         {
             System.Drawing.Icon ic;
-            using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("transborda.ico")) ic = new System.Drawing.Icon(s, WF.SystemInformation.SmallIconSize);
+            using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("nexora.ico")) ic = new System.Drawing.Icon(s, WF.SystemInformation.SmallIconSize);
             var menu = new WF.ContextMenuStrip();
-            menu.Items.Add("Abrir o Transborda", null, delegate { Show(); });
+            menu.Items.Add("Abrir o Nexora", null, delegate { Show(); });
             var hold = new WF.ToolStripMenuItem("Prender cursor neste PC", null, delegate { input.Router.Locked = !input.Router.Locked; });
             menu.Items.Add(hold);
             menu.Items.Add(new WF.ToolStripSeparator());
             menu.Items.Add("Sair", null, delegate { Quit(); });
             menu.Opening += delegate { hold.Checked = input.Router.Locked; };
-            tray = new WF.NotifyIcon { Icon = ic, Text = "Transborda", ContextMenuStrip = menu, Visible = true };
+            tray = new WF.NotifyIcon { Icon = ic, Text = "Nexora", ContextMenuStrip = menu, Visible = true };
             tray.MouseClick += (o, e) => { if (e.Button == WF.MouseButtons.Left) Show(); };
         }
 
@@ -298,7 +316,7 @@ namespace Transborda
             if (node.ListenError != null) return node.ListenError;
             if (input.HookError != null) return input.HookError;
             if (Process.GetProcessesByName("MouseWithoutBorders").Length > 0)
-                return "O Mouse without Borders também está aberto. Feche-o nos dois PCs antes de usar o Transborda, para um não disputar o mouse com o outro.";
+                return "O Mouse without Borders também está aberto. Feche-o nos dois PCs antes de usar o Nexora, para um não disputar o mouse com o outro.";
             return null;
         }
         void Refresh()
@@ -376,7 +394,7 @@ namespace Transborda
             };
             if (!me)
             {
-                var menu = new ContextMenu();
+                var menu = new ContextMenu { Style = (Style)win.FindResource("Menu") };
                 if (l != null) menu.Items.Add(Item("Ir para este PC", () => input.Router.GoTo(id)));
                 if (l != null) menu.Items.Add(Item("Enviar arquivos...", () =>
                 {
@@ -395,7 +413,7 @@ namespace Transborda
             }
             return card;
         }
-        static MenuItem Item(string t, Action a) { var i = new MenuItem { Header = t, Foreground = Brushes.Black }; i.Click += delegate { a(); }; return i; }
+        MenuItem Item(string t, Action a) { var i = new MenuItem { Header = t, Style = (Style)win.FindResource("MenuEntry") }; i.Click += delegate { a(); }; return i; }
         void Drop(string id, int col, int row)
         {
             var cells = node.LayoutCopy().Cells;

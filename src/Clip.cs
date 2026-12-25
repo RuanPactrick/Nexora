@@ -8,7 +8,7 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
-namespace Transborda
+namespace Nexora
 {
     /// Sincroniza a área de transferência copiando os bytes de cada formato, sem converter nada.
     public class ClipSync
@@ -29,7 +29,7 @@ namespace Transborda
         public ClipSync(Node n)
         {
             node = n;
-            marker = Native.RegisterClipboardFormat("Transborda.Origem");
+            marker = Native.RegisterClipboardFormat("Nexora.Origem");
             dropEffect = Native.RegisterClipboardFormat("Preferred DropEffect");
             exclude = Native.RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing");
             history = Native.RegisterClipboardFormat("CanUploadToCloudClipboard");

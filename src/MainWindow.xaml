@@ -1,6 +1,6 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Transborda" Width="1000" Height="680" MinWidth="820" MinHeight="560" WindowStartupLocation="CenterScreen"
+        Title="Nexora" Width="1000" Height="680" MinWidth="820" MinHeight="560" WindowStartupLocation="CenterScreen"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" UseLayoutRounding="True"
         Background="{DynamicResource Bg}" Foreground="{DynamicResource Ink}">
   <Window.Resources>
@@ -75,6 +75,92 @@
         </Setter.Value>
       </Setter>
     </Style>
+    <Style x:Key="Seg" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="{DynamicResource Soft}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="b" Background="Transparent" CornerRadius="5" Padding="0,6" BorderThickness="1" BorderBrush="Transparent">
+              <ContentPresenter HorizontalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="b" Property="Background" Value="{DynamicResource Accent}"/>
+                <Setter Property="Foreground" Value="{DynamicResource OnAccent}"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Blank" TargetType="RepeatButton">
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style TargetType="ScrollBar">
+      <Style.Triggers>
+        <Trigger Property="Orientation" Value="Vertical">
+          <Setter Property="Width" Value="12"/><Setter Property="MinWidth" Value="12"/>
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="ScrollBar">
+                <Track x:Name="PART_Track" IsDirectionReversed="True">
+                  <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource Blank}" Command="ScrollBar.PageUpCommand"/></Track.DecreaseRepeatButton>
+                  <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource Blank}" Command="ScrollBar.PageDownCommand"/></Track.IncreaseRepeatButton>
+                  <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="Transparent"><Border Background="{DynamicResource Off}" CornerRadius="3" Margin="3,4"/></Border></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+                </Track>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style TargetType="Slider">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Slider">
+            <Grid Height="24" Background="Transparent">
+              <Border Height="4" CornerRadius="2" Background="{DynamicResource Off}"/>
+              <Track x:Name="PART_Track">
+                <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource Blank}" Command="Slider.DecreaseLarge"/></Track.DecreaseRepeatButton>
+                <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource Blank}" Command="Slider.IncreaseLarge"/></Track.IncreaseRepeatButton>
+                <Track.Thumb><Thumb Cursor="Hand"><Thumb.Template><ControlTemplate TargetType="Thumb"><Ellipse Width="18" Height="18" Fill="{DynamicResource Accent}"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+              </Track>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="Expander">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Expander">
+            <StackPanel>
+              <ToggleButton x:Name="t" IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}" Content="{TemplateBinding Header}" Foreground="{DynamicResource Accent}" Cursor="Hand">
+                <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border Background="Transparent" Padding="0,3"><ContentPresenter/></Border></ControlTemplate></ToggleButton.Template>
+              </ToggleButton>
+              <ContentPresenter x:Name="c" Visibility="Collapsed"/>
+            </StackPanel>
+            <ControlTemplate.Triggers><Trigger Property="IsExpanded" Value="True"><Setter TargetName="c" Property="Visibility" Value="Visible"/></Trigger></ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Menu" TargetType="ContextMenu">
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ContextMenu">
+        <Border Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="4"><ItemsPresenter/></Border>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="MenuEntry" TargetType="MenuItem">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
+        <Border x:Name="b" Background="Transparent" CornerRadius="4" Padding="12,7"><ContentPresenter ContentSource="Header"/></Border>
+        <ControlTemplate.Triggers><Trigger Property="IsHighlighted" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Accent}"/><Setter Property="Foreground" Value="{DynamicResource OnAccent}"/></Trigger></ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
     <Style x:Key="H" TargetType="TextBlock">
       <Setter Property="FontSize" Value="16"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="0,0,0,8"/>
     </Style>
@@ -117,7 +203,7 @@
       <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="24,22,24,24">
           <TextBlock Text="Conectar outro PC" Style="{StaticResource H}"/>
-          <TextBlock Style="{StaticResource SoftText}" Text="Abra o Transborda no outro PC e digite lá este código:"/>
+          <TextBlock Style="{StaticResource SoftText}" Text="Abra o Nexora no outro PC e digite lá este código:"/>
           <DockPanel Margin="0,10,0,0">
             <Button x:Name="Copy" DockPanel.Dock="Right" Content="Copiar" Padding="10,6" Margin="8,0,0,0" Background="{DynamicResource Bg}"/>
             <TextBox x:Name="MyCode" IsReadOnly="True" FontFamily="Consolas" FontSize="15" FontWeight="SemiBold"/>
@@ -133,6 +219,12 @@
           <TextBlock x:Name="JoinMsg" TextWrapping="Wrap" FontSize="13" Margin="0,8,0,0" Foreground="{DynamicResource WarnInk}" Visibility="Collapsed"/>
 
           <TextBlock Text="Opções" Style="{StaticResource H}" Margin="0,28,0,4"/>
+          <Border BorderBrush="{DynamicResource Line}" BorderThickness="1" Background="{DynamicResource Bg}" CornerRadius="7" Padding="2" Margin="0,4,0,6">
+            <UniformGrid Columns="2">
+              <RadioButton x:Name="TDark" GroupName="tema" Content="Escuro" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="TLight" GroupName="tema" Content="Claro" Style="{StaticResource Seg}"/>
+            </UniformGrid>
+          </Border>
           <CheckBox x:Name="OClip" Content="Copiar e colar entre os PCs"/>
           <CheckBox x:Name="OClipFiles" Content="Incluir arquivos (até 200 MB)"/>
           <CheckBox x:Name="OCorners" Content="Ignorar os cantos da tela"/>

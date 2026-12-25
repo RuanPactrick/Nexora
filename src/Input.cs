@@ -8,7 +8,7 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace Transborda
+namespace Nexora
 {
     /// Aplica neste PC o que outro PC envia.
     public interface ISink { void Move(int x, int y); void Button(int b, bool down); void Wheel(int d, bool h); void Key(int vk, int scan, bool ext, bool down); }

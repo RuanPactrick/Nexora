@@ -4,14 +4,14 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace Transborda
+namespace Nexora
 {
     /// Canal cifrado: ECDH P-256 efêmero + chave do grupo; cada quadro é AES-256-CBC com HMAC-SHA256
     /// (cifra e depois autentica) e número de sequência, para impedir alteração ou repetição.
     public class SecureChannel
     {
         public const int MaxFrame = 16 * 1024 * 1024;
-        static readonly byte[] Magic = Encoding.ASCII.GetBytes("TRBDA1");
+        static readonly byte[] Magic = Encoding.ASCII.GetBytes("NEXOR1");
         readonly Stream s;
         byte[] encOut, encIn;
         HMACSHA256 macOut, macIn;

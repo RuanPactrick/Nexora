@@ -1,4 +1,4 @@
-# Transborda
+# Nexora
 
 Um só mouse e teclado para vários PCs com Windows. Leve o cursor até a borda da tela e ele passa para o PC ao lado.
 
@@ -11,11 +11,12 @@ Um só mouse e teclado para vários PCs com Windows. Leve o cursor até a borda 
 - Envio de arquivos e pastas arrastando para o PC na janela.
 - Descoberta dos PCs na rede local e reconexão automática.
 - Conexão criptografada, com pareamento por código.
+- Visual roxo com tema escuro ou claro.
 - Proteção contra trocas sem querer: cantos ignorados, resistência na borda e bloqueio em tela cheia.
 
 ## Como usar
 
-1. Abra o `Transborda.exe` nos dois PCs e permita o acesso em redes privadas se o Firewall do Windows perguntar.
+1. Abra o `Nexora.exe` nos dois PCs e permita o acesso em redes privadas se o Firewall do Windows perguntar.
 2. Em um deles, digite o código que aparece no outro e clique em **Conectar**.
 3. Arraste as telas para a posição real na mesa.
 
@@ -47,4 +48,4 @@ Acrescente `-Testes` para rodar também os testes.
 ## Limitações
 
 - Não funciona na tela de login nem nos avisos de permissão de administrador do Windows.
-- Para controlar programas abertos como administrador, o Transborda também precisa rodar como administrador.
+- Para controlar programas abertos como administrador, o Nexora também precisa rodar como administrador.

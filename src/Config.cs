@@ -6,7 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Web.Script.Serialization;
 
-namespace Transborda
+namespace Nexora
 {
     public static class Json
     {
@@ -82,6 +82,7 @@ namespace Transborda
         public bool Wrap { get; set; }
         public bool SkipFullscreen { get; set; }
         public int EdgeDelayMs { get; set; }
+        public string Theme { get; set; } // "escuro", "claro" ou null (acompanha o Windows)
 
         [ScriptIgnore] public string Code;
         [ScriptIgnore] public string Dir;
@@ -164,7 +165,7 @@ namespace Transborda
         public static byte[] Key(string code)
         {
             using (var k = new Rfc2898DeriveBytes(Encoding.ASCII.GetBytes(Normalize(code)),
-                Encoding.ASCII.GetBytes("Transborda/v1/grupo"), 100000, HashAlgorithmName.SHA256)) return k.GetBytes(32);
+                Encoding.ASCII.GetBytes("Nexora/v1/grupo"), 100000, HashAlgorithmName.SHA256)) return k.GetBytes(32);
         }
         /// Permite reconhecer na rede quem usa o mesmo código, sem revelá-lo.
         public static string Tag(byte[] key, string id)

@@ -3,11 +3,11 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace Transborda
+namespace Nexora
 {
     static class Native
     {
-        public static readonly IntPtr Tag = new IntPtr(0x54524244); // "TRBD": marca a entrada injetada por este programa
+        public static readonly IntPtr Tag = new IntPtr(0x4E455852); // "NEXR": marca a entrada injetada por este programa
 
         [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
         [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
@@ -42,6 +42,7 @@ namespace Transborda
         [DllImport("user32")] public static extern IntPtr SetWinEventHook(uint a, uint b, IntPtr m, WinEventProc p, uint pid, uint tid, uint f);
         [DllImport("user32", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfo(uint a, uint n, ref MOUSEKEYS k, uint f);
         [DllImport("user32")] public static extern bool LockWorkStation();
+        [DllImport("dwmapi")] public static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int size);
         [DllImport("kernel32")] public static extern uint SetThreadExecutionState(uint f);
 
         [DllImport("user32", SetLastError = true)] public static extern bool OpenClipboard(IntPtr h);

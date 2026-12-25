@@ -8,7 +8,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 
-namespace Transborda
+namespace Nexora
 {
     public enum M : byte
     {
@@ -457,7 +457,7 @@ namespace Transborda
         {
             if (udp == null) return;
             byte[] b = Encoding.UTF8.GetBytes(Json.To(new Found
-            { App = "TRBDA1", Id = Cfg.MachineId, Name = Cfg.Name, Port = Cfg.Port, Tag = PairCode.Tag(psk, Cfg.MachineId) }));
+            { App = "NEXOR1", Id = Cfg.MachineId, Name = Cfg.Name, Port = Cfg.Port, Tag = PairCode.Tag(psk, Cfg.MachineId) }));
             foreach (var a in BroadcastAddresses())
                 try { udp.Send(b, b.Length, new IPEndPoint(a, DiscoveryPort)); } catch (SocketException) { }
         }
@@ -472,7 +472,7 @@ namespace Transborda
                     if (b.Length > 1024) continue;
                     var f = Json.From<Found>(Encoding.UTF8.GetString(b));
                     Guid g;
-                    if (f == null || f.App != "TRBDA1" || f.Id == Cfg.MachineId || !Guid.TryParseExact(f.Id, "N", out g)
+                    if (f == null || f.App != "NEXOR1" || f.Id == Cfg.MachineId || !Guid.TryParseExact(f.Id, "N", out g)
                         || f.Port < 1 || f.Port > 65535) continue;
                     f.Name = Clean(f.Name);
                     f.Address = from.Address.ToString();
@@ -530,7 +530,7 @@ namespace Transborda
                 if (i > 0) { if (!int.TryParse(address.Substring(i + 1), out port) || port < 1 || port > 65535) return "Porta inválida."; address = address.Substring(0, i); }
                 TcpClient t;
                 try { t = Connect(address, port, 4000); }
-                catch { return "Não consegui falar com " + address + ". Confira o IP, se o Transborda está aberto lá e se o Firewall do Windows permitiu."; }
+                catch { return "Não consegui falar com " + address + ". Confira o IP, se o Nexora está aberto lá e se o Firewall do Windows permitiu."; }
                 try { link = Establish(t, true, key); }
                 catch { t.Close(); return "O outro PC respondeu, mas recusou o código. Confira se digitou o que aparece nele."; }
             }

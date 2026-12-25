@@ -8,7 +8,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using Transborda;
+using Nexora;
 
 class FakeHost : IRouterHost
 {
@@ -36,7 +36,7 @@ static class Tests
     static int fail, ok;
     static void Is(bool c, string n) { if (c) ok++; else { fail++; Console.WriteLine("FALHOU: " + n); } }
     static bool Wait(Func<bool> f, int ms = 15000) { for (int i = 0; i < ms / 20; i++) { if (f()) return true; Thread.Sleep(20); } return false; }
-    static string tmp = Path.Combine(Path.GetTempPath(), "transborda-teste-" + Guid.NewGuid().ToString("N"));
+    static string tmp = Path.Combine(Path.GetTempPath(), "nexora-teste-" + Guid.NewGuid().ToString("N"));
 
     static Router R(out FakeHost h, Action<Config> c = null)
     {

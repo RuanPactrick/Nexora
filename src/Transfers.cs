@@ -5,7 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 
-namespace Transborda
+namespace Nexora
 {
     public class FileEntry { public string Path { get; set; } public long Size { get; set; } public bool Dir { get; set; } }
     public class StreamHead
@@ -40,8 +40,8 @@ namespace Transborda
         public Transfers(Node n)
         {
             node = n;
-            DownloadDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "Transborda");
-            ClipDir = Path.Combine(Path.GetTempPath(), "Transborda");
+            DownloadDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "Nexora");
+            ClipDir = Path.Combine(Path.GetTempPath(), "Nexora");
         }
         public List<Progress> Active() { return active.Values.Where(p => p.Text != null).ToList(); }
         static void Spawn(ThreadStart f) { new Thread(f) { IsBackground = true, Name = "transferencia", Priority = ThreadPriority.BelowNormal }.Start(); }
@@ -70,7 +70,7 @@ namespace Transborda
                 catch (Exception e) { node.Say("Não consegui ler os arquivos copiados: " + e.Message); return; }
                 if (h == null)
                 {
-                    node.Say("Os arquivos copiados passam de " + limit / 1048576 + " MB. Para enviar, arraste-os até o PC na janela do Transborda.");
+                    node.Say("Os arquivos copiados passam de " + limit / 1048576 + " MB. Para enviar, arraste-os até o PC na janela do Nexora.");
                     return;
                 }
                 foreach (var l in links) { var link = l; Spawn(delegate { RunFiles(link, h, src, () => gen != clipGen); }); }
