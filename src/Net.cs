@@ -53,6 +53,7 @@ namespace Nexora
         public int Port { get; set; }
         public string Mac { get; set; }
         public int[][] Screens { get; set; }
+        public string[] Addrs { get; set; } // IPs deste PC; null em versões antigas
         public Box[] Boxes()
         {
             var l = (Screens ?? new int[0][]).Where(s => s != null && s.Length == 4 && s[2] > s[0] && s[3] > s[1])
@@ -74,6 +75,8 @@ namespace Nexora
         public volatile Box[] Screens;
         public volatile int LatencyMs = -1;
         public int LastSeen = Environment.TickCount;
+        public string Local, Remote;
+        public int Rank; // 0: rede local; 1: caminho longo, como Tailscale ou internet
         readonly LinkedList<byte[]> hi = new LinkedList<byte[]>();
         readonly Queue<byte[]> lo = new Queue<byte[]>();
         readonly object q = new object();
@@ -84,6 +87,8 @@ namespace Nexora
         public Link(TcpClient t, SecureChannel c, bool dialed, Hello info)
         {
             Tcp = t; Channel = c; Dialed = dialed; Info = info; Screens = info.Boxes();
+            Local = ((IPEndPoint)t.Client.LocalEndPoint).Address.ToString();
+            Remote = ((IPEndPoint)t.Client.RemoteEndPoint).Address.ToString();
         }
         public void StartWriter() { new Thread(WriteLoop) { IsBackground = true, Priority = ThreadPriority.AboveNormal, Name = "rede-escrita" }.Start(); }
 
@@ -216,7 +221,7 @@ namespace Nexora
         {
             return new Hello
             {
-                Name = Cfg.Name, Port = Cfg.Port, Mac = MyMac(),
+                Name = Cfg.Name, Port = Cfg.Port, Mac = MyMac(), Addrs = MyAddrs().Take(8).ToArray(),
                 Screens = GetScreens().Select(b => new[] { b.L, b.T, b.R, b.B }).ToArray()
             };
         }
@@ -271,6 +276,7 @@ namespace Nexora
                 if (first[0] != (byte)M.Hello) throw new IOException("protocolo");
                 if (!client) ch.Write(mine);
                 var link = new Link(t, ch, client, Json.From<Hello>(Msg.Text(first))) { Key = key };
+                link.Rank = Math.Max(RankOf(link.Local), RankOf(link.Remote));
                 t.ReceiveTimeout = 0; t.SendTimeout = 10000;
                 return link;
             }
@@ -288,6 +294,7 @@ namespace Nexora
         }
 
         /// Se os dois lados discarem ao mesmo tempo, ambos ficam com a conexão iniciada pelo menor id.
+        /// Uma conexão pela rede local sempre vence uma por caminho longo.
         bool Register(Link l)
         {
             Link old;
@@ -296,19 +303,32 @@ namespace Nexora
                 if (l.Key != psk) return false; // o código do grupo mudou durante a conexão
                 links.TryGetValue(l.Id, out old);
                 bool smallerDialed = l.Dialed == (string.CompareOrdinal(Cfg.MachineId, l.Id) < 0);
-                if (old != null && !old.Closed && !smallerDialed) return false;
+                // Sem notícia há 3 s (há um ping por segundo): o outro PC trocou de rede e já está voltando.
+                bool alive = old != null && !old.Closed && Environment.TickCount - old.LastSeen < 3000;
+                if (alive && (l.Rank > old.Rank || (l.Rank == old.Rank && !smallerDialed))) return false;
                 links[l.Id] = l;
                 var p = Cfg.Peers.FirstOrDefault(x => x.Id == l.Id);
                 if (p == null) Cfg.Peers.Add(p = new PeerInfo { Id = l.Id });
                 p.Name = Clean(l.Info.Name);
-                p.Address = ((IPEndPoint)l.Tcp.Client.RemoteEndPoint).Address.ToString();
+                p.Address = l.Remote;
                 p.Port = l.Info.Port;
+                Learn(p, l.Info);
+                if (l.Dialed) p.Remember(l.Remote, true); // quem foi chamado pode estar vendo só o roteador do outro
                 if (!string.IsNullOrEmpty(l.Info.Mac)) p.Mac = l.Info.Mac;
                 EnsurePlaced();
                 Cfg.Save();
             }
             if (old != null) old.Close();
             return true;
+        }
+        static void Learn(PeerInfo p, Hello h)
+        {
+            foreach (string s in (h.Addrs ?? new string[0]).Take(8))
+            {
+                IPAddress a;
+                if (IPAddress.TryParse(s ?? "", out a) && a.AddressFamily == AddressFamily.InterNetwork
+                    && (IsPrivate(a) || IsShared(a) || IPAddress.IsLoopback(a))) p.Remember(a.ToString(), false);
+            }
         }
         static string Clean(string s)
         {
@@ -329,6 +349,7 @@ namespace Nexora
             if (!reg) { l.Close(); return; }
             l.StartWriter();
             BroadcastLayout();
+            if (moved) { moved = false; Notice(Clean(l.Info.Name) + " reconectado."); }
             Changed();
             try
             {
@@ -348,7 +369,7 @@ namespace Nexora
                 if (links.TryGetValue(l.Id, out cur) && cur == l) { links.Remove(l.Id); lost = true; }
             }
             Transfers.LinkClosed(l);
-            if (lost) { PeerLost(l.Id); Changed(); }
+            if (lost) { SearchIn(8000, true); wake.Set(); PeerLost(l.Id); Changed(); }
         }
 
         void Handle(Link l, byte[] m)
@@ -357,7 +378,7 @@ namespace Nexora
             {
                 case M.Hello:
                     l.Info = Json.From<Hello>(Msg.Text(m)); l.Screens = l.Info.Boxes();
-                    lock (gate) { var p = Cfg.Peers.FirstOrDefault(x => x.Id == l.Id); if (p != null) p.Name = Clean(l.Info.Name); }
+                    lock (gate) { var p = Cfg.Peers.FirstOrDefault(x => x.Id == l.Id); if (p != null) { p.Name = Clean(l.Info.Name); Learn(p, l.Info); Cfg.Save(); } }
                     Changed();
                     break;
                 case M.Ping: m[0] = (byte)M.Pong; l.Send(m); break;
@@ -418,11 +439,23 @@ namespace Nexora
         // ---------- descoberta e reconexão ----------
         void TickLoop()
         {
-            int n = 0;
+            int n = 0, last = Environment.TickCount;
+            string net = Signature();
+            NetworkAddressChangedEventHandler h = delegate { check = true; wake.Set(); };
+            try { NetworkChange.NetworkAddressChanged += h; } catch (NetworkInformationException) { }
             while (!stop)
             {
                 try
                 {
+                    int now = Environment.TickCount;
+                    bool woke = now - last > 10000; // o PC estava suspenso
+                    last = now;
+                    if (check || woke || n % 5 == 0)
+                    {
+                        check = false;
+                        string s = Signature();
+                        if (s != net || woke) { net = s; NetworkMoved(); n = 0; }
+                    }
                     if (n % 3 == 0) Announce();
                     foreach (var l in Links())
                     {
@@ -431,12 +464,133 @@ namespace Nexora
                     }
                     if (n % 2 == 0) DialAll();
                     if (n % 3 == 1) Changed();
-                    if (n % 300 == 45) Spawn(delegate { try { SearchLost(); } catch { } }, "rede-busca");
+                    if (n % 10 == 5) Improve();
+                    if (searchWait >= 0 && Environment.TickCount - searchFrom >= searchWait && Lost().Count > 0
+                        && Interlocked.CompareExchange(ref searching, 1, 0) == 0)
+                    {
+                        // Encontrar de primeira é o comum; se não, o PC deve estar desligado: insiste cada vez menos.
+                        SearchIn(searchTries++ == 0 ? 30000 : 300000, false);
+                        Spawn(delegate { try { SearchLost(); } catch { } finally { searching = 0; } }, "rede-busca");
+                    }
                 }
                 catch { }
                 n++;
-                Thread.Sleep(1000);
+                wake.WaitOne(1000);
             }
+            try { NetworkChange.NetworkAddressChanged -= h; } catch (NetworkInformationException) { }
+        }
+
+        // ---------- troca de rede ----------
+        readonly AutoResetEvent wake = new AutoResetEvent(false);
+        volatile bool check, moved;
+        int searchFrom = Environment.TickCount, searchWait = 15000, searchTries, searching;
+        public Func<bool> Busy = delegate { return false; };       // controlando ou sendo controlado agora
+        public Func<List<string>> AllAddrs = delegate { return Addresses(true); };
+        public Func<List<string>> MyAddrs = delegate { return Addresses(false); };
+        public Func<string, int> RankOf = Rank;
+        public Func<string, bool> Reach = delegate { return true; }; // testes: endereços alcançáveis nesta rede
+
+        void SearchIn(int ms, bool fresh) { searchFrom = Environment.TickCount; searchWait = ms; if (fresh) searchTries = 0; }
+        public void NetworkChanged() { check = true; wake.Set(); }
+        List<PeerInfo> Lost() { lock (gate) return Cfg.Peers.Where(p => !links.ContainsKey(p.Id)).ToList(); }
+        string Signature() { try { return string.Join(",", AllAddrs().OrderBy(x => x)); } catch (NetworkInformationException) { return ""; } }
+
+        /// IPv4 deste PC. Sem "all", só os que servem para outro PC chegar aqui: com roteador, ou os do Tailscale (por último).
+        static List<string> Addresses(bool all)
+        {
+            var r = new List<string>();
+            foreach (var n in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (n.OperationalStatus != OperationalStatus.Up || n.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                var p = n.GetIPProperties();
+                bool gw = p.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork);
+                foreach (var a in p.UnicastAddresses)
+                    if (a.Address.AddressFamily == AddressFamily.InterNetwork && (all || gw || IsShared(a.Address))) r.Add(a.Address.ToString());
+            }
+            return r.Distinct().OrderBy(Rank).ToList();
+        }
+        /// 100.64.0.0/10, a faixa que o Tailscale usa.
+        static bool IsShared(IPAddress a) { var b = a.GetAddressBytes(); return b.Length == 4 && b[0] == 100 && (b[1] & 192) == 64; }
+        public static int Rank(string s)
+        {
+            IPAddress a;
+            if (!IPAddress.TryParse(s, out a)) return 1;
+            var b = a.GetAddressBytes();
+            return IsPrivate(a) || IPAddress.IsLoopback(a) || (b.Length == 4 && b[0] == 169 && b[1] == 254) ? 0 : 1;
+        }
+
+        void NetworkMoved()
+        {
+            var mine = new HashSet<string>(AllAddrs());
+            // Conexões presas a um IP que este PC não tem mais nunca voltam; não vale esperar o prazo delas.
+            bool cut = false;
+            foreach (var l in Links()) if (!mine.Contains(l.Local)) { l.Close(); cut = true; }
+            SearchIn(5000, true);
+            ScreensChanged(); // reenvia o Hello, com os IPs novos, a quem continua conectado
+            if (cut || Lost().Count > 0) { moved = true; Notice(mine.Count == 0 ? "Sem rede. O Nexora reconecta sozinho quando ela voltar." : "A rede mudou. Procurando os outros PCs..."); }
+            Changed();
+        }
+
+        /// Conectado por caminho longo: tenta voltar para a rede local, sem interromper quem está usando.
+        void Improve()
+        {
+            if (Busy() || Transfers.Active().Count > 0) return;
+            foreach (var l in Links())
+            {
+                if (l.Rank == 0 || l.Info.Addrs == null) continue; // versões antigas recusariam a troca
+                var c = Candidates(l.Id).Where(x => RankOf(x.Item1) == 0).ToList();
+                string id = l.Id;
+                lock (gate) if (c.Count == 0 || !dialing.Add(id)) continue;
+                Spawn(delegate
+                {
+                    Link better = null;
+                    try { better = Dial(c, 3000); } catch { } finally { lock (gate) dialing.Remove(id); }
+                    if (better == null) return;
+                    if (Busy() || Transfers.Active().Count > 0) better.Close(); else RunLink(better);
+                }, "rede-melhorar");
+            }
+        }
+
+        /// Todos os endereços onde o PC pode estar, do mais provável ao menos.
+        List<Tuple<string, int>> Candidates(string id)
+        {
+            var r = new List<Tuple<string, int>>();
+            var mine = new HashSet<string>(AllAddrs());
+            lock (gate)
+            {
+                Found f;
+                if (found.TryGetValue(id, out f) && Environment.TickCount - f.Seen < 15000 && f.Tag == PairCode.Tag(psk, id)) r.Add(Tuple.Create(f.Address, f.Port));
+                var p = Cfg.Peers.FirstOrDefault(x => x.Id == id);
+                if (p != null)
+                {
+                    if (!string.IsNullOrEmpty(p.Address)) r.Add(Tuple.Create(p.Address, p.Port));
+                    foreach (string a in p.Known ?? new List<string>()) r.Add(Tuple.Create(a, p.Port));
+                }
+            }
+            return r.Distinct().Where(x => !(mine.Contains(x.Item1) && x.Item2 == Cfg.Port) && Reach(x.Item1)).ToList();
+        }
+
+        /// Chama todos ao mesmo tempo e fica com o primeiro que provar ser do grupo.
+        Link Dial(List<Tuple<string, int>> to, int ms)
+        {
+            var open = to.Select(x => { var t = new TcpClient(); return new { Tcp = t, Task = t.ConnectAsync(x.Item1, x.Item2) }; }).ToList();
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                while (open.Count > 0 && !stop)
+                {
+                    int i = System.Threading.Tasks.Task.WaitAny(open.Select(o => (System.Threading.Tasks.Task)o.Task).ToArray(), Math.Max(0, ms - (int)sw.ElapsedMilliseconds));
+                    if (i < 0) return null;
+                    var c = open[i];
+                    open.RemoveAt(i);
+                    if (c.Task.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)
+                        try { return Establish(c.Tcp, true, psk); } catch { }
+                    var ignored = c.Task.Exception;
+                    c.Tcp.Close();
+                }
+                return null;
+            }
+            finally { foreach (var o in open) o.Tcp.Close(); }
         }
 
         static IEnumerable<IPAddress> BroadcastAddresses()
@@ -491,27 +645,25 @@ namespace Nexora
         }
         void DialAll()
         {
-            var targets = new Dictionary<string, Tuple<string, int>>();
+            List<string> targets;
             lock (gate)
+                targets = Cfg.Peers.Select(p => p.Id)
+                    .Concat(found.Values.Where(f => Environment.TickCount - f.Seen < 15000 && f.Tag == PairCode.Tag(psk, f.Id)).Select(f => f.Id))
+                    .Distinct().Where(id => !links.ContainsKey(id) && dialing.Add(id)).ToList();
+            foreach (string t in targets)
             {
-                foreach (var p in Cfg.Peers) if (!string.IsNullOrEmpty(p.Address)) targets[p.Id] = Tuple.Create(p.Address, p.Port);
-                foreach (var f in found.Values)
-                    if (Environment.TickCount - f.Seen < 15000 && f.Tag == PairCode.Tag(psk, f.Id)) targets[f.Id] = Tuple.Create(f.Address, f.Port);
-                foreach (var id in targets.Keys.ToList()) if (links.ContainsKey(id) || !dialing.Add(id)) targets.Remove(id);
-            }
-            foreach (var kv in targets)
-            {
-                var k = kv;
+                string id = t;
                 Spawn(delegate
                 {
                     Link l = null;
                     try
                     {
-                        var t = Connect(k.Value.Item1, k.Value.Item2, 3000);
-                        try { l = Establish(t, true, psk); } catch { t.Close(); }
+                        // Primeiro a rede local; o Tailscale só se não houver caminho direto.
+                        foreach (var g in Candidates(id).GroupBy(x => RankOf(x.Item1)).OrderBy(g => g.Key))
+                            if ((l = Dial(g.ToList(), 3000)) != null) break;
                     }
                     catch { }
-                    finally { lock (gate) dialing.Remove(k.Key); }
+                    finally { lock (gate) dialing.Remove(id); }
                     if (l != null) RunLink(l);
                 }, "rede-discar");
             }
@@ -635,25 +787,35 @@ namespace Nexora
                         b.Tcp.Close();
                     }
                 }
-                foreach (string h in open.Take(16)) { var l = TryHost(h, SearchPort, key, 1500); if (l != null) return l; }
+                foreach (string h in open.Take(16))
+                {
+                    var l = TryHost(h, SearchPort, key, 1500);
+                    if (l != null && Get(l.Id) == null) return l;
+                    if (l != null) l.Close(); // esse já está conectado; continua atrás dos que faltam
+                }
             }
             return null;
         }
-        /// Se o roteador trocou o IP de um PC de outra rede, procura-o de novo onde estava.
+        /// Um PC sumiu, porque ele ou este trocou de rede ou de IP: procura onde ele já esteve e nas redes daqui.
+        /// Sozinho, só varre faixas domésticas, para não incomodar redes de empresas.
         void SearchLost()
         {
-            List<string> nets; byte[] key;
-            lock (gate)
+            byte[] key = psk;
+            IPAddress a = null;
+            var nets = Lost().SelectMany(p => new[] { p.Address }.Concat(p.Known ?? new List<string>()))
+                .Where(s => IPAddress.TryParse(s, out a) && IsPrivate(a)).Select(s => Net24(IPAddress.Parse(s)))
+                .Concat(SearchNets()).Distinct()
+                .Where(n => { var x = IPAddress.Parse(n + ".1"); return !IsPrivate(x) || IsHome(x); }).Take(5).ToList();
+            for (int i = Lost().Count; i > 0; i--)
             {
-                key = psk;
-                IPAddress a = null;
-                nets = Cfg.Peers.Where(p => !links.ContainsKey(p.Id) && IPAddress.TryParse(p.Address, out a) && IsPrivate(a))
-                    .Select(p => Net24(IPAddress.Parse(p.Address))).Distinct().Take(3).ToList();
+                var l = Search(nets, key);
+                if (l == null) return;
+                Spawn(delegate { RunLink(l); }, "rede-conexao");
+                Thread.Sleep(500); // dá tempo de registrar antes de procurar o próximo
             }
-            if (nets.Count == 0 || links.Count > 0) return;
-            var l = Search(nets, key);
-            if (l != null) RunLink(l);
         }
+        /// Verdadeiro logo depois de perder a conexão ou trocar de rede, enquanto vale mostrar que está procurando.
+        public bool Seeking { get { return searching != 0 || searchTries == 0; } }
 
         public void NewCode() { string c = PairCode.New(); UseCode(c, PairCode.Key(c)); }
         void UseCode(string code, byte[] key)

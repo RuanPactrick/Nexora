@@ -22,6 +22,17 @@ namespace Nexora
         public string Address { get; set; }
         public int Port { get; set; }
         public string Mac { get; set; }
+        /// Outros endereços onde este PC já esteve ou disse estar; o mais recente que funcionou vem primeiro.
+        public List<string> Known { get; set; }
+        public void Remember(string a, bool first)
+        {
+            var k = new List<string>(Known ?? new List<string>());
+            if (!first && k.Contains(a)) return;
+            k.Remove(a);
+            if (first) k.Insert(0, a); else k.Add(a);
+            while (k.Count > 12) k.RemoveAt(first ? k.Count - 1 : k.Count - 2);
+            Known = k;
+        }
     }
 
     /// Posição de cada PC numa grade. É replicada em todos; vence a de maior Stamp (empate: Author).

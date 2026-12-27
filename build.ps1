@@ -39,7 +39,7 @@ if ($Testes) {
     & "$fw\csc.exe" @common /target:exe "/out:$PSScriptRoot\tests\Testes.exe" @core "$PSScriptRoot\tests\Tests.cs"
     if ($LASTEXITCODE) { exit 1 }
     # Grupos independentes (portas e pastas próprias), rodando ao mesmo tempo.
-    $run = foreach ($g in 'logica', 'rede', 'arquivos', 'roteadores', 'clipboard') {
+    $run = foreach ($g in 'logica', 'rede', 'arquivos', 'roteadores', 'mudanca', 'clipboard') {
         $p = Start-Process "$PSScriptRoot\tests\Testes.exe" $g -PassThru -NoNewWindow
         $null = $p.Handle; $p
     }

@@ -184,6 +184,7 @@ static class Tests
     {
         var c = Config.Load(Path.Combine(tmp, n)); c.Name = n; c.Port = port;
         var x = new Node(c); x.Transfers.DownloadDir = Path.Combine(tmp, n, "dl"); x.Transfers.ClipDir = Path.Combine(tmp, n, "clip");
+        x.SearchNets = () => new List<string>(); // os testes não varrem a rede de verdade
         x.Start(); return x;
     }
     static string Lay(Node n) { var l = n.LayoutCopy(); return string.Join(";", l.Order().Select(i => i + l.Cells[i][0] + "," + l.Cells[i][1])); }
@@ -236,6 +237,56 @@ static class Tests
         Is(Node.IsHome(IPAddress.Parse("192.168.100.1")) && Node.IsHome(IPAddress.Parse("10.0.0.1")) && !Node.IsHome(IPAddress.Parse("10.50.3.1"))
             && !Node.IsHome(IPAddress.Parse("100.64.0.1")) && !Node.IsHome(IPAddress.Parse("200.217.223.1")), "não procura na rede do provedor");
         a.Stop(); b.Stop(); c.Stop();
+    }
+
+    /// Troca de rede: cada 127.0.0.x faz o papel de um IP; Reach diz quais existem na rede do momento.
+    static void Moving()
+    {
+        Is(Node.Rank("192.168.0.4") == 0 && Node.Rank("10.1.2.3") == 0 && Node.Rank("100.67.1.2") == 1 && Node.Rank("8.8.8.8") == 1, "rede local tem preferência sobre o Tailscale");
+        var pi = new PeerInfo(); pi.Remember("a", true); for (int i = 0; i < 20; i++) pi.Remember("x" + i, false);
+        Is(pi.Known.Count == 12 && pi.Known[0] == "a" && pi.Known.Contains("x19"), "guarda o endereço que funcionou e limita a lista");
+
+        Node a = MakeNode("Alfa", 25371), b = MakeNode("Beta", 25372);
+        a.Deaf = b.Deaf = true;
+        string net = "127.0.0.2"; bool far = false;
+        Func<string, int> rank = s => s == "127.0.0.9" ? 1 : 0;
+        a.RankOf = b.RankOf = rank;
+        a.MyAddrs = () => new List<string> { "127.0.0.2", "127.0.0.3", "127.0.0.9" };
+        a.Reach = s => false; // A nunca alcança B, como com o notebook atrás do repetidor
+        b.Reach = s => s == net || (far && s == "127.0.0.9");
+        string mine = null; // IP local da conexão, que "some" quando B troca de rede
+        b.AllAddrs = () => mine == null ? new List<string> { "10.0.0.7" } : new List<string> { mine };
+        Func<Link> ab = () => b.Get(a.Cfg.MachineId);
+        Is(b.Join(a.Cfg.Code, "127.0.0.2:25371") == null && Wait(() => ab() != null && a.Links().Count == 1), "conecta na primeira rede");
+        Is(b.Peers()[0].Known.Contains("127.0.0.3") && b.Peers()[0].Known[0] == "127.0.0.2", "aprende os outros endereços do PC");
+        Is(Config.Load(Path.Combine(tmp, "Beta")).Peers[0].Known.Contains("127.0.0.9"), "e guarda para a próxima vez que abrir");
+
+        var said = new List<string>(); b.Notice += s => { lock (said) said.Add(s); };
+        var first = ab(); net = "127.0.0.3";
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        mine = "10.0.0.8"; b.NetworkChanged();
+        Is(Wait(() => ab() != null && ab() != first), "reconecta por outro endereço ao trocar de rede");
+        Console.WriteLine("  reconectou em " + sw.ElapsedMilliseconds + " ms");
+        Is(ab() != null && ab().Remote == "127.0.0.3" && Wait(() => { lock (said) return said.Any(s => s.EndsWith("reconectado.")); }, 2000), "e avisa na tela");
+
+        // Fora de casa: só o caminho longo existe.
+        first = ab(); net = "nenhuma"; far = true; mine = "10.0.0.9"; b.NetworkChanged();
+        Is(Wait(() => ab() != null && ab() != first) && ab().Rank == 1, "fora de casa usa o caminho longo");
+        bool lostA = false, lostB = false; a.PeerLost += x => lostA = true; b.PeerLost += x => lostB = true;
+        bool busy = true; b.Busy = () => busy;
+        net = "127.0.0.2"; Thread.Sleep(12000);
+        Is(ab() != null && ab().Rank == 1, "não troca de caminho enquanto o mouse está em uso");
+        busy = false;
+        Is(Wait(() => ab() != null && ab().Rank == 0 && a.Links().Count == 1 && a.Links()[0].Rank == 0), "de volta em casa, volta para a rede local");
+        Is(!lostA && !lostB, "sem derrubar a conexão no meio");
+        Thread.Sleep(3000); Is(ab() != null && ab().Rank == 0 && a.Links().Count == 1, "e fica nela");
+
+        // IP totalmente novo: nenhum endereço conhecido serve, então procura na rede.
+        first = ab(); net = "nenhuma"; far = false; b.SearchPort = 25371; b.SearchNets = () => new List<string> { "127.0.0" };
+        mine = "10.0.0.10"; sw.Restart(); b.NetworkChanged();
+        Is(Wait(() => ab() != null && ab() != first, 25000), "procura e acha em um IP novo");
+        Console.WriteLine("  achou o IP novo em " + sw.ElapsedMilliseconds + " ms");
+        a.Stop(); b.Stop();
     }
 
     static void Files()
@@ -351,7 +402,7 @@ static class Tests
             Is(ClipSync.ParseDrop(ClipSync.BuildDrop(new[] { "C:\\á.txt", "D:\\b" })).SequenceEqual(new[] { "C:\\á.txt", "D:\\b" }), "lista de arquivos");
             Routing(); Receiving(); Crypto(); Updates();
         }
-        try { if (g == "rede" || g == "tudo") Network(); if (g == "arquivos" || g == "tudo") Files(); if (g == "roteadores" || g == "tudo") Routers(); if (g == "dentro") RealClipboard(args[1]); }
+        try { if (g == "rede" || g == "tudo") Network(); if (g == "arquivos" || g == "tudo") Files(); if (g == "roteadores" || g == "tudo") Routers(); if (g == "mudanca" || g == "tudo") Moving(); if (g == "dentro") RealClipboard(args[1]); }
         finally { try { Directory.Delete(tmp, true); } catch { } }
         Console.WriteLine(g + ": " + ok + " verificações ok, " + fail + " falhas");
         return fail == 0 ? 0 : 1;

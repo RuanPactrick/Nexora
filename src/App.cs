@@ -22,7 +22,7 @@ using WF = System.Windows.Forms;
 
 [assembly: AssemblyTitle("Nexora")]
 [assembly: AssemblyProduct("Nexora")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 namespace Nexora
@@ -107,6 +107,7 @@ namespace Nexora
 
             var receiver = new Receiver(simulate ? (ISink)new LogSink(System.IO.Path.Combine(cfg.Dir, "entrada.log")) : new WindowsSink());
             node.GetScreens = input.LocalScreens;
+            node.Busy = () => input.Router.Active != null || input.Router.Controller != null;
             node.Input += (l, m) =>
             {
                 if (m[0] == (byte)M.Enter) input.Router.PeerEntered(l.Id);
@@ -225,7 +226,7 @@ namespace Nexora
 
             F<Button>("Copy").Click += delegate
             {
-                try { string ips = LocalIps().Replace(", ", ","); Clipboard.SetText(cfg.Code + (ips.Length > 0 ? "@" + ips : "")); F<TextBlock>("Status").Text = "Convite copiado. Cole no campo de código do outro PC."; }
+                try { string ips = string.Join(",", node.MyAddrs().Take(5)); Clipboard.SetText(cfg.Code + (ips.Length > 0 ? "@" + ips : "")); F<TextBlock>("Status").Text = "Convite copiado. Cole no campo de código do outro PC."; }
                 catch (COMException) { F<TextBlock>("Status").Text = "A área de transferência está ocupada. Tente de novo."; }
             };
             F<Button>("Join").Click += delegate { Join(); };
@@ -428,7 +429,8 @@ namespace Nexora
         FrameworkElement Card(string id, int num, Link l, bool here, string name)
         {
             bool me = id == cfg.MachineId, on = me || l != null;
-            string state = me ? "este PC" : l == null ? "desconectado" : l.LatencyMs < 0 ? "conectado" : l.LatencyMs < 1 ? "menos de 1 ms" : l.LatencyMs + " ms";
+            string state = me ? "este PC" : l == null ? (node.Seeking ? "procurando..." : "desconectado") : l.LatencyMs < 0 ? "conectado" : l.LatencyMs < 1 ? "menos de 1 ms" : l.LatencyMs + " ms";
+            if (l != null && l.Rank > 0) state += ", pela internet";
             var txt = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 10, 0) };
             txt.Children.Add(new TextBlock { Text = name, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = here ? B("OnAccent") : B("Ink") });
             txt.Children.Add(new TextBlock { Text = state, FontSize = 12, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 3, 0, 0), Foreground = here ? B("OnAccent") : B("Soft") });
