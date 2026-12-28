@@ -22,7 +22,10 @@ using WF = System.Windows.Forms;
 
 [assembly: AssemblyTitle("Nexora")]
 [assembly: AssemblyProduct("Nexora")]
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyDescription("Compartilha mouse, teclado e arquivos entre PCs com Windows. Código aberto: https://github.com/RuanPactrick/Nexora")]
+[assembly: AssemblyCompany("Ruan Pactrick")]
+[assembly: AssemblyCopyright("Copyright 2026 Ruan Pactrick")]
+[assembly: AssemblyVersion("1.3.1.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 namespace Nexora

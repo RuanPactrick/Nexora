@@ -6,6 +6,16 @@ Um só mouse e teclado para vários PCs com Windows. Leve o cursor até a borda 
 
 **[Baixar o Nexora.exe](https://github.com/RuanPactrick/Nexora/releases/latest/download/Nexora.exe)**
 
+### O antivírus bloqueou o download?
+
+O Nexora ainda não tem assinatura digital, e o Defender pode desconfiar de programas novos que usam o mouse e o teclado. Dá para montar o programa no seu próprio PC, a partir deste código, sem baixar um `.exe` e sem desligar o antivírus:
+
+1. **[Baixe o código em ZIP](https://github.com/RuanPactrick/Nexora/archive/refs/heads/main.zip)**.
+2. Clique nele com o botão direito e escolha **Extrair tudo**.
+3. Na pasta extraída, abra o **Instalar.cmd**.
+
+Ele usa o compilador que já vem no Windows, não pede administrador e instala só para o seu usuário. Se o antivírus bloquear também o resultado, a instalação para e avisa.
+
 ## Recursos
 
 - Telas em qualquer posição: ao lado, acima ou abaixo, com um ou mais monitores por PC.

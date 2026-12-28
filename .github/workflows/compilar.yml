@@ -14,6 +14,9 @@ jobs:
       - name: Compilar e testar
         shell: powershell
         run: .\build.ps1 -Testes
+      - name: Conferir o instalador
+        shell: cmd
+        run: call Instalar.cmd "%RUNNER_TEMP%\nexora"
       # Só uma tag de versão (v1.0.0, v1.1.0...) publica o programa para download.
       - name: Publicar versão
         if: startsWith(github.ref, 'refs/tags/v')
